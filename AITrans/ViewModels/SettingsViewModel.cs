@@ -215,7 +215,11 @@ public partial class SettingsViewModel : ViewModelBase
     private string _speechSourceLanguage = "English";
 
     // Text-to-speech provider (index into SpeechProviderOptions: 0 = Azure, 1 = Local)
-    public string[] SpeechProviderOptions { get; } = ["Azure Speech (cloud)", "Local voices (Windows SAPI)"];
+    public string[] SpeechProviderOptions { get; } =
+    [
+        "Azure Speech (cloud)",
+        OperatingSystem.IsLinux() ? "Local voices (Speech Dispatcher / espeak-ng)" : "Local voices (Windows SAPI)",
+    ];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAzureSpeech))]
@@ -794,16 +798,25 @@ public partial class SettingsViewModel : ViewModelBase
         LocalVoiceOptions.Add(AutoVoiceLabel);
         if (!SpeechService.IsLocalTtsSupported)
         {
-            LocalTtsInfo = "Local voices are available only on Windows.";
+            LocalTtsInfo = "Local voices are available only on Windows and Linux.";
             return;
         }
 
         var voices = SpeechService.GetLocalVoices();
         foreach (var v in voices)
             LocalVoiceOptions.Add(v.Name);
-        LocalTtsInfo = voices.Count == 0
-            ? "No local voices found. Install a SAPI5 voice (e.g. BGMTTS for Bulgarian)."
-            : "Installed: " + string.Join(", ", voices.Select(v => $"{v.Name} ({v.Culture})"));
+        if (voices.Count == 0)
+            LocalTtsInfo = OperatingSystem.IsLinux()
+                ? "No local voices found. Install speech-dispatcher and espeak-ng (BGMTTS for Bulgarian: linux/install.sh)."
+                : "No local voices found. Install a SAPI5 voice (e.g. BGMTTS for Bulgarian).";
+        else if (OperatingSystem.IsLinux())
+            // espeak-ng alone brings ~140 voices: summarize per engine instead of listing them all.
+            LocalTtsInfo = "Installed: " + string.Join(", ", voices
+                .GroupBy(v => v.Module ?? "")
+                .Select(g => g.Key == "espeak-ng" ? $"espeak-ng ({g.Count()} languages)"
+                    : $"{g.Key}: {string.Join(", ", g.Select(v => $"{v.Name} ({v.Culture})"))}"));
+        else
+            LocalTtsInfo = "Installed: " + string.Join(", ", voices.Select(v => $"{v.Name} ({v.Culture})"));
     }
 
     private string VoiceOptionFor(AppSettings s, string language) =>
@@ -879,7 +892,7 @@ public partial class SettingsViewModel : ViewModelBase
         StatusText = $"Testing voice: {voice ?? "system default"}…";
         try
         {
-            await _speechService.SpeakLocalTestAsync(sample, voice, LocalTtsRate, _voiceTestCts.Token);
+            await _speechService.SpeakLocalTestAsync(sample, voice, LocalTtsRate, _voiceTestCts.Token, language);
             StatusText = $"Voice test finished ({voice ?? "system default"}).";
         }
         catch (OperationCanceledException)

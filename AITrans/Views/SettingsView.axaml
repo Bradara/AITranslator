@@ -460,9 +460,9 @@
         </StackPanel>
         </StackPanel>
 
-        <!-- Local (Windows SAPI5) voices, e.g. BGMTTS -->
+        <!-- Local voices: Windows SAPI5, or Speech Dispatcher / espeak-ng on Linux (e.g. BGMTTS) -->
         <StackPanel Spacing="8" IsVisible="{Binding IsLocalSpeech}">
-          <TextBlock Text="Voices installed in the system (SAPI5). &quot;(Auto)&quot; picks the first voice matching the language."
+          <TextBlock Text="Voices installed in the system (SAPI5 on Windows, Speech Dispatcher / espeak-ng on Linux). &quot;(Auto)&quot; picks the first voice matching the language."
                      FontSize="11" Opacity="0.7" TextWrapping="Wrap" />
           <Grid ColumnDefinitions="90,Auto,Auto" RowDefinitions="Auto,Auto,Auto" >
             <TextBlock Grid.Row="0" Grid.Column="0" Text="Bulgarian" VerticalAlignment="Center" />

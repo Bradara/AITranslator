@@ -125,7 +125,7 @@ public class AppSettings
     public string AzureSpeechRegion { get; set; } = "";
     public string SpeechSourceLanguage { get; set; } = "English";
 
-    // Text-to-speech provider: "Azure" (cloud) or "Local" (voices installed in Windows, e.g. BGMTTS)
+    // Text-to-speech provider: "Azure" (cloud) or "Local" (OS voices: Windows SAPI5 or Linux Speech Dispatcher, e.g. BGMTTS)
     public string SpeechProvider { get; set; } = "Azure";
     // Local voice per app language ("Bulgarian" -> "BGMTTS Симона"); empty/missing = auto by language
     public Dictionary<string, string> LocalTtsVoices { get; set; } = [];
