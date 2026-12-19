@@ -50,9 +50,9 @@ AITrans.sln
 ## Изисквания
 
 - [.NET SDK 9.0+](https://dotnet.microsoft.com/download) (тествано с 9.0 и 10.0 SDK)
-- За **Browser**: workloads `wasm-tools` и `wasm-tools-net9`
+- За **Browser**: workloads `wasm-tools`
   ```powershell
-  dotnet workload install wasm-tools wasm-tools-net9
+  dotnet workload install wasm-tools
   ```
 - За **Android**: workload `android`, JDK 17+, Android SDK (platform-tools, platform 35/36, build-tools)
   ```powershell
@@ -76,7 +76,7 @@ dotnet run --project AITrans.Browser
 
 Отваря локален dev сървър (URL-ът се извежда в конзолата, напр. `http://127.0.0.1:xxxxx/`).
 
-> За production build с линкнати нативни библиотеки (SkiaSharp, HarfBuzzSharp, SQLite) `AITrans.Browser.csproj` вече има `<WasmBuildNative>true</WasmBuildNative>` — изисква инсталирания `wasm-tools-net9` workload.
+> За production build с линкнати нативни библиотеки (SkiaSharp, HarfBuzzSharp, SQLite) `AITrans.Browser.csproj` вече има `<WasmBuildNative>true</WasmBuildNative>` — изисква инсталирания `wasm-tools` workload.
 
 ### Android
 
@@ -84,10 +84,10 @@ dotnet run --project AITrans.Browser
 dotnet build AITrans.Android -c Debug -p:AndroidSdkDirectory="<път до Android SDK>" -p:JavaSdkDirectory="<път до JDK>"
 ```
 
-Генерираният APK е в `AITrans.Android/bin/Debug/net9.0-android/*-Signed.apk`. За инсталиране на свързано устройство:
+Генерираният APK е в `AITrans.Android/bin/Debug/net10.0-android/*-Signed.apk`. За инсталиране на свързано устройство:
 
 ```powershell
-adb install -r AITrans.Android/bin/Debug/net9.0-android/com.CompanyName.AITrans-Signed.apk
+adb install -r AITrans.Android/bin/Debug/net10.0-android/com.CompanyName.AITrans-Signed.apk
 ```
 
 ### iOS

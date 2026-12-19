@@ -21,6 +21,7 @@ sealed class Program
 
         // WYSIWYG markdown editor support (Desktop only) — must run before the Avalonia app
         // starts so the first WebView control created can resolve its platform backend.
+        LinuxWebKitCompat.Apply();
         AvaloniaWebViewBuilder.Initialize(default);
         WysiwygEditorProvider.Factory = () => new WysiwygMarkdownEditorControl();
 
