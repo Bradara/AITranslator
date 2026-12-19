@@ -830,9 +830,9 @@ public partial class MarkdownViewModel : ViewModelBase
     private async Task ReadOriginalAsync()
     {
         var settings = _settingsService.Settings;
-        if (string.IsNullOrWhiteSpace(settings.AzureSpeechApiKey) || string.IsNullOrWhiteSpace(settings.AzureSpeechRegion))
+        if (SpeechService.GetConfigurationError(settings) is { } speechError)
         {
-            StatusText = "Azure Speech not configured. Go to Settings tab.";
+            StatusText = speechError;
             return;
         }
         if (Paragraphs.Count == 0) return;
@@ -850,7 +850,7 @@ public partial class MarkdownViewModel : ViewModelBase
         {
             await _speechService.SpeakParagraphsAsync(
                 texts, settings.SpeechSourceLanguage,
-                settings.AzureSpeechApiKey, settings.AzureSpeechRegion, _speechCts.Token);
+                settings, _speechCts.Token);
             StatusText = "Done reading.";
         }
         catch (OperationCanceledException)
@@ -874,9 +874,9 @@ public partial class MarkdownViewModel : ViewModelBase
     private async Task ReadTranslationAsync()
     {
         var settings = _settingsService.Settings;
-        if (string.IsNullOrWhiteSpace(settings.AzureSpeechApiKey) || string.IsNullOrWhiteSpace(settings.AzureSpeechRegion))
+        if (SpeechService.GetConfigurationError(settings) is { } speechError)
         {
-            StatusText = "Azure Speech not configured. Go to Settings tab.";
+            StatusText = speechError;
             return;
         }
         if (Paragraphs.Count == 0) return;
@@ -897,7 +897,7 @@ public partial class MarkdownViewModel : ViewModelBase
         {
             await _speechService.SpeakParagraphsAsync(
                 texts, SelectedLanguage,
-                settings.AzureSpeechApiKey, settings.AzureSpeechRegion, _speechCts.Token);
+                settings, _speechCts.Token);
             StatusText = "Done reading.";
         }
         catch (OperationCanceledException)

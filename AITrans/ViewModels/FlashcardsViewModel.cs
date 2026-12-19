@@ -805,9 +805,9 @@ public partial class FlashcardsViewModel : ViewModelBase
     private async Task SpeakAsync(IEnumerable<string> texts, string language, CancellationToken ct)
     {
         var settings = _settingsService.Settings;
-        if (string.IsNullOrWhiteSpace(settings.AzureSpeechApiKey))
+        if (SpeechService.GetConfigurationError(settings) is { } speechError)
         {
-            StatusText = "Въведете Azure Speech API ключ в настройките.";
+            StatusText = speechError;
             return;
         }
 
@@ -819,7 +819,7 @@ public partial class FlashcardsViewModel : ViewModelBase
         {
             await _speechService.SpeakParagraphsAsync(
                 texts, language,
-                settings.AzureSpeechApiKey, settings.AzureSpeechRegion,
+                settings,
                 _speechCts.Token);
         }
         catch (OperationCanceledException) { /* stopped */ }

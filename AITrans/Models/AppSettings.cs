@@ -125,6 +125,13 @@ public class AppSettings
     public string AzureSpeechRegion { get; set; } = "";
     public string SpeechSourceLanguage { get; set; } = "English";
 
+    // Text-to-speech provider: "Azure" (cloud) or "Local" (voices installed in Windows, e.g. BGMTTS)
+    public string SpeechProvider { get; set; } = "Azure";
+    // Local voice per app language ("Bulgarian" -> "BGMTTS Симона"); empty/missing = auto by language
+    public Dictionary<string, string> LocalTtsVoices { get; set; } = [];
+    // Local speaking rate, -10 (slowest) .. 10 (fastest)
+    public int LocalTtsRate { get; set; } = 0;
+
     // Markdown preview session
     public string LastPreviewFilePath { get; set; } = "";
     public List<string> RecentPreviewFiles { get; set; } = [];

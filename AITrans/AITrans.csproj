@@ -25,6 +25,7 @@
     </PackageReference>
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Microsoft.CognitiveServices.Speech" />
+    <PackageReference Include="System.Speech" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Markdown.Avalonia" />
     <PackageReference Include="HtmlAgilityPack" />

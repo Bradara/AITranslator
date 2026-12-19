@@ -237,9 +237,9 @@ public partial class AiChatViewModel : ViewModelBase
         if (string.IsNullOrWhiteSpace(text)) return;
 
         var settings = _settingsService.Settings;
-        if (string.IsNullOrWhiteSpace(settings.AzureSpeechApiKey) || string.IsNullOrWhiteSpace(settings.AzureSpeechRegion))
+        if (SpeechService.GetConfigurationError(settings) is { } speechError)
         {
-            StatusText = "Azure Speech не е конфигуриран. Отиди в Настройки.";
+            StatusText = speechError;
             return;
         }
 
@@ -251,7 +251,7 @@ public partial class AiChatViewModel : ViewModelBase
         {
             await _speechService.SpeakParagraphsAsync(
                 [text], ReadLanguage,
-                settings.AzureSpeechApiKey, settings.AzureSpeechRegion, _speechCts.Token);
+                settings, _speechCts.Token);
         }
         catch (OperationCanceledException)
         {

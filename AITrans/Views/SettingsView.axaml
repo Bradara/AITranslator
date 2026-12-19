@@ -439,10 +439,17 @@
 
         <Separator Margin="0,4" />
 
-        <!-- Azure Speech -->
-        <TextBlock Text="Azure Speech (Text-to-Speech)" FontSize="16" FontWeight="SemiBold" />
+        <!-- Text-to-Speech -->
+        <TextBlock Text="Text-to-Speech" FontSize="16" FontWeight="SemiBold" />
         <StackPanel Spacing="4">
-          <TextBlock Text="API Key" />
+          <TextBlock Text="Provider" />
+          <ComboBox ItemsSource="{Binding SpeechProviderOptions}" SelectedIndex="{Binding SpeechProviderIndex}" Width="260" />
+        </StackPanel>
+
+        <!-- Azure Speech -->
+        <StackPanel Spacing="8" IsVisible="{Binding IsAzureSpeech}">
+        <StackPanel Spacing="4">
+          <TextBlock Text="Azure Speech API Key" />
           <TextBox Text="{Binding AzureSpeechApiKey}" PasswordChar="&#x2022;" Watermark="32-char key from Azure portal" />
         </StackPanel>
         <StackPanel Spacing="4">
@@ -450,6 +457,34 @@
           <TextBox Text="{Binding AzureSpeechRegion}" Watermark="e.g. eastus, westeurope" />
           <TextBlock Text="Azure portal &#x2192; Speech resource &#x2192; Keys and Endpoint"
                      FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
+        </StackPanel>
+        </StackPanel>
+
+        <!-- Local (Windows SAPI5) voices, e.g. BGMTTS -->
+        <StackPanel Spacing="8" IsVisible="{Binding IsLocalSpeech}">
+          <TextBlock Text="Voices installed in the system (SAPI5). &quot;(Auto)&quot; picks the first voice matching the language."
+                     FontSize="11" Opacity="0.7" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="90,Auto,Auto" RowDefinitions="Auto,Auto,Auto" >
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="Bulgarian" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding LocalVoiceOptions}" SelectedItem="{Binding LocalVoiceBulgarian}" Width="260" Margin="0,2" />
+            <Button Grid.Row="0" Grid.Column="2" Content="&#x1F50A; Test" Command="{Binding TestLocalVoiceCommand}" CommandParameter="Bulgarian" Margin="8,2,0,2" />
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="Russian" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding LocalVoiceOptions}" SelectedItem="{Binding LocalVoiceRussian}" Width="260" Margin="0,2" />
+            <Button Grid.Row="1" Grid.Column="2" Content="&#x1F50A; Test" Command="{Binding TestLocalVoiceCommand}" CommandParameter="Russian" Margin="8,2,0,2" />
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="English" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding LocalVoiceOptions}" SelectedItem="{Binding LocalVoiceEnglish}" Width="260" Margin="0,2" />
+            <Button Grid.Row="2" Grid.Column="2" Content="&#x1F50A; Test" Command="{Binding TestLocalVoiceCommand}" CommandParameter="English" Margin="8,2,0,2" />
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="Rate" VerticalAlignment="Center" Width="90" />
+            <Slider Minimum="-10" Maximum="10" TickFrequency="1" IsSnapToTickEnabled="True"
+                    Value="{Binding LocalTtsRate}" Width="260" />
+            <TextBlock Text="{Binding LocalTtsRate}" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="&#x21BB; Refresh voices" Command="{Binding RefreshLocalVoicesCommand}" />
+          </StackPanel>
+          <TextBlock Text="{Binding LocalTtsInfo}" FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
         </StackPanel>
         <StackPanel Spacing="4">
           <TextBlock Text="Original text language (Read Original)" />

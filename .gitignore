@@ -461,3 +461,6 @@ $RECYCLE.BIN/
 settings.json
 chat-history.json
 cache.db
+
+# C# Dev Kit / language server project cache
+*.lscache

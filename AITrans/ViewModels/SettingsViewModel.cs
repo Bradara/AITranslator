@@ -15,6 +15,7 @@ public partial class SettingsViewModel : ViewModelBase
     private readonly SettingsService _settingsService;
     private readonly TranslationService _translationService;
     private readonly ThemeService _themeService;
+    private readonly SpeechService _speechService;
     // Suppresses the dropdown OnChanged auto-save handlers while the constructor populates
     // properties from saved settings — those assignments aren't user edits.
     private bool _loadingSettings = true;
@@ -212,6 +213,42 @@ public partial class SettingsViewModel : ViewModelBase
 
     [ObservableProperty]
     private string _speechSourceLanguage = "English";
+
+    // Text-to-speech provider (index into SpeechProviderOptions: 0 = Azure, 1 = Local)
+    public string[] SpeechProviderOptions { get; } = ["Azure Speech (cloud)", "Local voices (Windows SAPI)"];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAzureSpeech))]
+    [NotifyPropertyChangedFor(nameof(IsLocalSpeech))]
+    private int _speechProviderIndex;
+
+    public bool IsAzureSpeech => SpeechProviderIndex == 0;
+    public bool IsLocalSpeech => SpeechProviderIndex == 1;
+
+    public const string AutoVoiceLabel = "(Auto)";
+
+    /// <summary>"(Auto)" followed by every enabled voice installed in the OS.</summary>
+    public ObservableCollection<string> LocalVoiceOptions { get; } = [];
+
+    [ObservableProperty]
+    private string _localVoiceBulgarian = AutoVoiceLabel;
+
+    [ObservableProperty]
+    private string _localVoiceRussian = AutoVoiceLabel;
+
+    [ObservableProperty]
+    private string _localVoiceEnglish = AutoVoiceLabel;
+
+    [ObservableProperty]
+    private int _localTtsRate;
+
+    [ObservableProperty]
+    private string _localTtsInfo = "";
+
+    [ObservableProperty]
+    private bool _isTestingVoice;
+
+    private System.Threading.CancellationTokenSource? _voiceTestCts;
 
     public string[] AvailableProviders { get; } = ["OpenAI", "GitHub Copilot", "OpenRouter", "Gemini", "DeepSeek", "xAI", "Qwen", "llama.cpp / LM Studio"];
 
@@ -436,11 +473,12 @@ public partial class SettingsViewModel : ViewModelBase
             GitHubCopilotModel = GitHubCopilotModels[Math.Max(0, idx - 1)];
     }
 
-    public SettingsViewModel(SettingsService settingsService, TranslationService translationService, ThemeService themeService)
+    public SettingsViewModel(SettingsService settingsService, TranslationService translationService, ThemeService themeService, SpeechService speechService)
     {
         _settingsService = settingsService;
         _translationService = translationService;
         _themeService = themeService;
+        _speechService = speechService;
         var s = settingsService.Settings;
         SelectedProvider = s.Provider switch
         {
@@ -547,6 +585,12 @@ public partial class SettingsViewModel : ViewModelBase
         AzureSpeechApiKey = s.AzureSpeechApiKey;
         AzureSpeechRegion = s.AzureSpeechRegion;
         SpeechSourceLanguage = s.SpeechSourceLanguage;
+        SpeechProviderIndex = SpeechService.ParseProvider(s.SpeechProvider) == SpeechProvider.Local ? 1 : 0;
+        LoadLocalVoices();
+        LocalVoiceBulgarian = VoiceOptionFor(s, "Bulgarian");
+        LocalVoiceRussian = VoiceOptionFor(s, "Russian");
+        LocalVoiceEnglish = VoiceOptionFor(s, "English");
+        LocalTtsRate = Math.Clamp(s.LocalTtsRate, -10, 10);
         EbookWorkingFolder = s.EbookWorkingFolder;
         DefaultLanguage = s.DefaultLanguage;
         BatchSize = s.BatchSize;
@@ -742,6 +786,116 @@ public partial class SettingsViewModel : ViewModelBase
         if (_loadingSettings) return;
         _settingsService.Settings.DefaultLanguage = value;
         _settingsService.Save();
+    }
+
+    private void LoadLocalVoices()
+    {
+        LocalVoiceOptions.Clear();
+        LocalVoiceOptions.Add(AutoVoiceLabel);
+        if (!SpeechService.IsLocalTtsSupported)
+        {
+            LocalTtsInfo = "Local voices are available only on Windows.";
+            return;
+        }
+
+        var voices = SpeechService.GetLocalVoices();
+        foreach (var v in voices)
+            LocalVoiceOptions.Add(v.Name);
+        LocalTtsInfo = voices.Count == 0
+            ? "No local voices found. Install a SAPI5 voice (e.g. BGMTTS for Bulgarian)."
+            : "Installed: " + string.Join(", ", voices.Select(v => $"{v.Name} ({v.Culture})"));
+    }
+
+    private string VoiceOptionFor(AppSettings s, string language) =>
+        s.LocalTtsVoices.TryGetValue(language, out var name) && LocalVoiceOptions.Contains(name)
+            ? name : AutoVoiceLabel;
+
+    private static void SetVoice(AppSettings s, string language, string option)
+    {
+        if (string.IsNullOrWhiteSpace(option) || option == AutoVoiceLabel)
+            s.LocalTtsVoices.Remove(language);
+        else
+            s.LocalTtsVoices[language] = option;
+    }
+
+    private void ApplySpeechSettings(AppSettings s)
+    {
+        s.SpeechProvider = (IsLocalSpeech ? SpeechProvider.Local : SpeechProvider.Azure).ToString();
+        SetVoice(s, "Bulgarian", LocalVoiceBulgarian);
+        SetVoice(s, "Russian", LocalVoiceRussian);
+        SetVoice(s, "English", LocalVoiceEnglish);
+        s.LocalTtsRate = Math.Clamp(LocalTtsRate, -10, 10);
+    }
+
+    private void SaveSpeechSettings()
+    {
+        if (_loadingSettings) return;
+        ApplySpeechSettings(_settingsService.Settings);
+        _settingsService.Save();
+    }
+
+    partial void OnSpeechProviderIndexChanged(int value) => SaveSpeechSettings();
+    partial void OnLocalVoiceBulgarianChanged(string value) => SaveSpeechSettings();
+    partial void OnLocalVoiceRussianChanged(string value) => SaveSpeechSettings();
+    partial void OnLocalVoiceEnglishChanged(string value) => SaveSpeechSettings();
+    partial void OnLocalTtsRateChanged(int value) => SaveSpeechSettings();
+
+    [RelayCommand]
+    private void RefreshLocalVoices()
+    {
+        var (bg, ru, en) = (LocalVoiceBulgarian, LocalVoiceRussian, LocalVoiceEnglish);
+        _loadingSettings = true;
+        LoadLocalVoices();
+        LocalVoiceBulgarian = LocalVoiceOptions.Contains(bg) ? bg : AutoVoiceLabel;
+        LocalVoiceRussian = LocalVoiceOptions.Contains(ru) ? ru : AutoVoiceLabel;
+        LocalVoiceEnglish = LocalVoiceOptions.Contains(en) ? en : AutoVoiceLabel;
+        _loadingSettings = false;
+    }
+
+    /// <summary>Speaks a short sample with the local voice chosen for the given language.</summary>
+    [RelayCommand]
+    private async Task TestLocalVoiceAsync(string? language)
+    {
+        if (IsTestingVoice)
+        {
+            _voiceTestCts?.Cancel();
+            return;
+        }
+
+        language ??= "Bulgarian";
+        var sample = language switch
+        {
+            "Bulgarian" => "Здравейте! Това е тест на локалния синтезатор на реч на български език.",
+            "Russian" => "Здравствуйте! Это проверка локального синтезатора речи.",
+            _ => "Hello! This is a test of the local text-to-speech voice.",
+        };
+
+        var temp = new AppSettings();
+        ApplySpeechSettings(temp);
+        var voice = SpeechService.ResolveLocalVoice(language, temp);
+
+        IsTestingVoice = true;
+        _voiceTestCts = new System.Threading.CancellationTokenSource();
+        StatusText = $"Testing voice: {voice ?? "system default"}…";
+        try
+        {
+            await _speechService.SpeakLocalTestAsync(sample, voice, LocalTtsRate, _voiceTestCts.Token);
+            StatusText = $"Voice test finished ({voice ?? "system default"}).";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "Voice test stopped.";
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Local TTS error: {ex.Message}";
+        }
+        finally
+        {
+            IsTestingVoice = false;
+            _voiceTestCts?.Dispose();
+            _voiceTestCts = null;
+        }
     }
 
     partial void OnSpeechSourceLanguageChanged(string value)
@@ -1067,6 +1221,7 @@ public partial class SettingsViewModel : ViewModelBase
         s.AzureSpeechApiKey = AzureSpeechApiKey;
         s.AzureSpeechRegion = AzureSpeechRegion;
         s.SpeechSourceLanguage = SpeechSourceLanguage;
+        ApplySpeechSettings(s);
         s.EbookWorkingFolder = EbookWorkingFolder;
         s.DefaultLanguage = DefaultLanguage;
         s.BatchSize = BatchSize;
