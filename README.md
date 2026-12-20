@@ -80,6 +80,13 @@ dotnet run --project AITrans.Desktop
 ./AITrans.Desktop/install-linux.sh --uninstall     # премахва приложението, иконата и менюто
 ```
 
+Преди да инсталирате, пробвайте промените направо от кода:
+
+```bash
+dotnet run --project AITrans.Desktop                                   # с вашите настройки (~/.config/AITrans)
+XDG_CONFIG_HOME=/tmp/aitrans-test dotnet run --project AITrans.Desktop # с празни настройки, без да пипа истинските
+```
+
 Скриптът:
 
 - публикува **self-contained** Release билд в `~/.local/share/AITrans` (~150 MB). .NET е вътре, затова
@@ -142,9 +149,9 @@ adb install -r AITrans.Android/bin/Debug/net10.0-android/com.CompanyName.AITrans
 - **Linux, локален TTS:** гласовете идват от Speech Dispatcher (всички инсталирани модули, напр. espeak-ng и
   [BGMTTS](https://huggingface.co/monydochev/bgmtts) за български чрез неговия `linux/install.sh`). Ако
   Speech Dispatcher липсва, се ползва директно `espeak-ng`. Паузата спира в края на текущото изречение.
-- **Linux, WYSIWYG редактор:** пакетът WebView търси `libwebkit2gtk-4.0`, която новите дистрибуции (Fedora 40+)
-  вече не предлагат. `LinuxWebKitCompat` го пренасочва към наличната `webkit2gtk4.1`
-  (`sudo dnf install webkit2gtk4.1`).
+- **Linux, WYSIWYG редактор:** не е наличен. Linux частта на пакета WebView.Avalonia работи само с Blazor
+  (не изпълнява JavaScript и не предава съобщения от страницата), а при опит редакторът замръзваше.
+  Preview под Linux се отваря в режим Rendered и има редактор за суров Markdown.
 
 - **Text-to-Speech** (Microsoft Cognitive Services Speech SDK) няма native билд за `browser-wasm` — четенето на глас не работи в Browser версията.
 - **Отваряне/запис на файлове** в Browser (и частично Android с `content://` URI-та) минава през stream-based `IStorageFile` API вместо директни пътеки — работи за Markdown/Subtitles/Preview, но **EPUB/FB2 import-export и Flashcard CSV все още разчитат на директни файлови пътеки** и не са напълно пренесени.

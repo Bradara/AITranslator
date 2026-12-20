@@ -21,18 +21,29 @@ sealed class Program
 
         // WYSIWYG markdown editor support (Desktop only) — must run before the Avalonia app
         // starts so the first WebView control created can resolve its platform backend.
-        LinuxWebKitCompat.Apply();
-        AvaloniaWebViewBuilder.Initialize(default);
-        WysiwygEditorProvider.Factory = () => new WysiwygMarkdownEditorControl();
+        if (IsWysiwygSupported)
+        {
+            AvaloniaWebViewBuilder.Initialize(default);
+            WysiwygEditorProvider.Factory = () => new WysiwygMarkdownEditorControl();
+        }
 
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
     // Avalonia configuration, don't remove; also used by visual designer.
     public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<App>()
+    {
+        var builder = AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
-            .LogToTraceFiltered()
-            .UseDesktopWebView();
+            .LogToTraceFiltered();
+        return IsWysiwygSupported ? builder.UseDesktopWebView() : builder;
+    }
+
+    // WebView.Avalonia's Linux backend (GTK + WebKitGTK) only works for Blazor pages: ExecuteScriptAsync
+    // does not run scripts (it posts them to a Blazor-only callback and returns ""), page messages are
+    // only wired up for Blazor, and its navigation callback blocks the GTK thread, so the editor froze
+    // the app. It also loads WebKit, whose exit-time cleanup aborts the process. On Linux the Preview
+    // tab therefore offers the Rendered and raw-editor modes only (the WYSIWYG button hides itself).
+    private static bool IsWysiwygSupported => !OperatingSystem.IsLinux();
 }
