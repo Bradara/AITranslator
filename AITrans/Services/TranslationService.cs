@@ -1159,7 +1159,8 @@ public class TranslationService
         List<string> texts, string targetLanguage, string apiKey, string model, string endpoint,
         int batchSize = 30, int delayBetweenRequestsMs = 0,
         IProgress<int>? progress = null, Action<int, string>? onEntryTranslated = null,
-        AppSettings? settings = null, CancellationToken ct = default, int localBatchSize = 1)
+        AppSettings? settings = null, CancellationToken ct = default, int localBatchSize = 1,
+        string? extraInstructions = null)
     {
         if (IsLocalTranslationProvider(settings, endpoint))
         {
@@ -1238,6 +1239,8 @@ public class TranslationService
                                "Keep the [number] prefix for each line. Preserve line numbering exactly. " +
                                "The ' | ' separator represents line breaks in the subtitle — keep them as ' | ' in the translation. " +
                                "Only output the translated lines, nothing else.";
+            if (!string.IsNullOrWhiteSpace(extraInstructions))
+                systemPrompt += "\n\n" + extraInstructions;
 
             var response = await CallApiWithRetryAsync(systemPrompt, numberedInput, apiKey, actualModel, endpoint,
                 settings, ct, targetLanguage);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
@@ -66,6 +67,11 @@ public partial class SubtitlesViewModel : ViewModelBase
     public string[] AvailableTranslationProviders { get; } = ["С ИИ", "DeepL", "DeepLX", "Azure", "Google"];
 
     public bool HasEntries => Entries.Count > 0;
+
+    /// <summary>True when the loaded file is a HoMM3 map-texts JSON (homm-hub.com) instead of an SRT.</summary>
+    public bool IsMapTextsMode => Entries.Count > 0 && Entries[0].IsMapText;
+
+    partial void OnEntriesChanged(ObservableCollection<SrtEntry> value) => OnPropertyChanged(nameof(IsMapTextsMode));
 
     internal CacheService CacheService => _cacheService;
 
@@ -137,6 +143,12 @@ public partial class SubtitlesViewModel : ViewModelBase
     [RelayCommand]
     private void InsertRowBelow()
     {
+        if (IsMapTextsMode)
+        {
+            StatusText = "Във файл с текстове от карта не се добавят редове: ключовете трябва да съвпадат с картата.";
+            return;
+        }
+
         var insertAfter = _selectedIndices.Count > 0
             ? Math.Clamp(_selectedIndices.Max(), -1, Entries.Count - 1)
             : Entries.Count - 1;
@@ -155,6 +167,12 @@ public partial class SubtitlesViewModel : ViewModelBase
     [RelayCommand]
     private void DeleteSelected()
     {
+        if (IsMapTextsMode)
+        {
+            StatusText = "Във файл с текстове от карта не се трият редове: ключовете трябва да съвпадат с картата.";
+            return;
+        }
+
         if (Entries.Count == 0 || _selectedIndices.Count == 0)
         {
             StatusText = "No rows selected.";
@@ -188,13 +206,69 @@ public partial class SubtitlesViewModel : ViewModelBase
             ScrollToRow = Math.Min(firstRemoved, Entries.Count - 1);
     }
 
-    public void LoadFile(string path) => LoadFileCore(SrtParser.Parse(path), path, System.IO.Path.GetFileName(path));
+    public void LoadFile(string path)
+    {
+        try
+        {
+            var content = System.IO.File.ReadAllText(path, Encoding.UTF8);
+            LoadFileCore(Parse(content, path), path, System.IO.Path.GetFileName(path));
+        }
+        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or System.IO.IOException)
+        {
+            StatusText = $"Error: {ex.Message}";
+        }
+    }
 
     /// <summary>Loads from a picked <see cref="IStorageFile"/> via its stream (works on Browser/Android).</summary>
     public async Task LoadFileAsync(IStorageFile file)
     {
-        var content = await file.ReadAllTextAsync();
-        LoadFileCore(SrtParser.ParseContent(content), file.GetDisplayPath(), file.Name);
+        try
+        {
+            var content = await file.ReadAllTextAsync();
+            LoadFileCore(Parse(content, file.Name), file.GetDisplayPath(), file.Name);
+        }
+        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or System.IO.IOException)
+        {
+            StatusText = $"Error: {ex.Message}";
+        }
+    }
+
+    /// <summary>SRT subtitles, or HoMM3 map texts for a .json file.</summary>
+    private static List<SrtEntry> Parse(string content, string fileName) =>
+        HommMapTexts.IsMapTextsFile(fileName) ? HommMapTexts.ParseContent(content) : SrtParser.ParseContent(content);
+
+    /// <summary>File content to save in the format of the loaded file.</summary>
+    private string BuildSaveContent()
+    {
+        if (!IsMapTextsMode)
+            return SrtParser.BuildContent([.. Entries]);
+
+        // The game shows map texts in Windows-1251: fix what the translator produced outside it.
+        var unknown = new HashSet<string>();
+        var changed = 0;
+        foreach (var e in Entries)
+        {
+            if (string.IsNullOrEmpty(e.TranslatedText)) continue;
+            var clean = HommMapTexts.SanitizeForCp1251(e.TranslatedText, unknown);
+            if (clean == e.TranslatedText) continue;
+            e.TranslatedText = clean;
+            changed++;
+        }
+        _saveNote = changed == 0 ? ""
+            : unknown.Count == 0 ? $" Поправени знаци извън Windows-1251 в {changed} реда (напр. ѝ → й)."
+            : $" Знаци извън Windows-1251 в {changed} реда; заменени с '?': {string.Join(" ", unknown)}";
+        return HommMapTexts.BuildContent(Entries);
+    }
+
+    private string _saveNote = "";
+
+    /// <summary>Suggested name for the saved file: "map-texts-bg.json" for map texts, the SRT name otherwise.</summary>
+    public string SuggestedSaveFileName()
+    {
+        var baseName = System.IO.Path.GetFileNameWithoutExtension(LoadedFilePath ?? "translation");
+        if (!IsMapTextsMode) return baseName + ".srt";
+        var code = SelectedLanguage switch { "Bulgarian" => "bg", "Russian" => "ru", "English" => "en", _ => "tr" };
+        return $"{baseName}-{code}.json";
     }
 
     private void LoadFileCore(List<SrtEntry> parsed, string displayPath, string fileName)
@@ -209,16 +283,16 @@ public partial class SubtitlesViewModel : ViewModelBase
 
     public void SaveFile(string path)
     {
-        SrtParser.Write(path, [.. Entries]);
-        StatusText = $"Saved to {System.IO.Path.GetFileName(path)}";
+        System.IO.File.WriteAllText(path, BuildSaveContent(), new UTF8Encoding(false));
+        StatusText = $"Saved to {System.IO.Path.GetFileName(path)}.{_saveNote}";
         // Cache is preserved so translation progress isn't lost
         UpdateCacheInfo(LoadedFilePath);
     }
 
     public async Task SaveFileAsync(IStorageFile file)
     {
-        await file.WriteAllTextAsync(SrtParser.BuildContent([.. Entries]));
-        StatusText = $"Saved to {file.Name}";
+        await file.WriteAllTextAsync(BuildSaveContent());
+        StatusText = $"Saved to {file.Name}.{_saveNote}";
         UpdateCacheInfo(LoadedFilePath);
     }
 
@@ -336,117 +410,28 @@ public partial class SubtitlesViewModel : ViewModelBase
     {
         if (Entries.Count == 0 || indices.Count == 0) return;
 
-        var settings = _settingsService.Settings;
-
         IsTranslating = true;
         Progress = 0;
         _cts = new CancellationTokenSource();
 
-        int translated = 0;
-        var total = indices.Count;
-        StatusText = $"Translating {total} entries...";
+        var indexMap = indices.Where(i => i >= 0 && i < Entries.Count).Distinct().ToList();
+        var counter = new TranslationCounter(indexMap.Count);
+        StatusText = $"Translating {counter.Total} entries...";
 
         try
         {
-            // Build a mapping: position in batch list -> actual entry index
-            var indexMap = indices.Where(i => i >= 0 && i < Entries.Count).ToList();
-            var texts = indexMap.Select(i => Entries[i].OriginalText).ToList();
-
-            var progressReporter = new Progress<int>(p => Progress = p);
-
-            void OnEntryTranslated(int batchIdx, string text)
-            {
-                if (batchIdx >= 0 && batchIdx < indexMap.Count)
-                {
-                    var realIdx = indexMap[batchIdx];
-                    Entries[realIdx].TranslatedText = text;
-                    SetLastTranslatedIndex(realIdx);
-                    translated++;
-                    StatusText = $"Translated {translated}/{total}...";
-                }
-            }
-
-            void FillMissing(List<string> translations)
-            {
-                for (int i = 0; i < indexMap.Count && i < translations.Count; i++)
-                {
-                    var realIdx = indexMap[i];
-                    if (!string.IsNullOrEmpty(translations[i]) && string.IsNullOrEmpty(Entries[realIdx].TranslatedText))
-                        Entries[realIdx].TranslatedText = translations[i];
-                }
-            }
-
-            if (settings.UseAzureTranslatorForSubtitles)
-            {
-                if (string.IsNullOrWhiteSpace(settings.AzureTranslatorApiKey))
-                {
-                    StatusText = "Error: Azure Translator API key not set. Go to Settings tab.";
-                    return;
-                }
-
-                var translations = await _translationService.TranslateAzureTranslatorBatchAsync(
-                    texts, SelectedLanguage,
-                    settings.AzureTranslatorApiKey, settings.AzureTranslatorEndpoint, settings.AzureTranslatorRegion,
-                    progressReporter, OnEntryTranslated, _cts.Token, settings.DelayBetweenRequestsMs);
-
-                FillMissing(translations);
-            }
-            else if (settings.UseDeepLForSubtitles)
-            {
-                if (string.IsNullOrWhiteSpace(settings.DeepLApiKey))
-                {
-                    StatusText = "Error: DeepL API key not set. Go to Settings tab.";
-                    return;
-                }
-
-                var translations = await _translationService.TranslateDeepLBatchAsync(
-                    texts, SelectedLanguage, settings.DeepLApiKey, settings.DeepLFreeApi,
-                    progressReporter, OnEntryTranslated, _cts.Token, settings.DelayBetweenRequestsMs);
-
-                FillMissing(translations);
-            }
-            else if (settings.UseDeepLXForSubtitles)
-            {
-                var translations = await _translationService.TranslateDeepLXBatchAsync(
-                    texts, SelectedLanguage, settings.DeepLXEndpoint, settings.DeepLXToken,
-                    progressReporter, OnEntryTranslated, _cts.Token, settings.DelayBetweenRequestsMs);
-
-                FillMissing(translations);
-            }
-            else if (settings.UseGoogleTranslateForSubtitles)
-            {
-                var translations = await _translationService.TranslateGoogleFreeBatchAsync(
-                    texts, SelectedLanguage,
-                    progressReporter, OnEntryTranslated, _cts.Token, settings.DelayBetweenRequestsMs);
-
-                FillMissing(translations);
-            }
+            if (IsMapTextsMode)
+                await TranslateMapTextsAsync(indexMap, counter, _cts.Token);
             else
-            {
-                var apiKey = settings.ActiveApiKey;
-                if (string.IsNullOrWhiteSpace(apiKey) && settings.ActiveProviderRequiresApiKey)
-                {
-                    StatusText = "Error: API key not set. Go to Settings tab.";
-                    return;
-                }
-
-                var translations = await _translationService.TranslateSubtitleBatchAsync(
-                    texts, SelectedLanguage, apiKey, settings.ActiveModel, settings.ActiveEndpoint,
-                    settings.BatchSize, settings.DelayBetweenRequestsMs,
-                    progressReporter, OnEntryTranslated, settings, _cts.Token, LocalBatchSize);
-
-                FillMissing(translations);
-            }
-
-            StatusText = $"Done. {translated} of {total} entries translated.";
+                await TranslateSubtitlesAsync(indexMap, counter, _cts.Token);
         }
         catch (OperationCanceledException)
         {
-            StatusText = $"Cancelled. {translated} of {total} entries translated.";
+            StatusText = $"Cancelled. {counter.Done} of {counter.Total} entries translated.";
         }
         catch (Exception ex)
         {
-            StatusText = $"Error after {translated}/{total}: {ex.Message}";
+            StatusText = $"Error after {counter.Done}/{counter.Total}: {ex.Message}";
         }
         finally
         {
@@ -454,6 +439,220 @@ public partial class SubtitlesViewModel : ViewModelBase
             _cts?.Dispose();
             _cts = null;
         }
+    }
+
+    private sealed class TranslationCounter(int total)
+    {
+        public int Total { get; } = total;
+        public int Done { get; set; }
+    }
+
+    private async Task TranslateSubtitlesAsync(List<int> indexMap, TranslationCounter counter, CancellationToken ct)
+    {
+        var texts = indexMap.Select(i => Entries[i].OriginalText).ToList();
+
+        void OnEntryTranslated(int batchIdx, string text)
+        {
+            if (batchIdx < 0 || batchIdx >= indexMap.Count) return;
+            var realIdx = indexMap[batchIdx];
+            Entries[realIdx].TranslatedText = text;
+            SetLastTranslatedIndex(realIdx);
+            counter.Done++;
+            StatusText = $"Translated {counter.Done}/{counter.Total}...";
+        }
+
+        var translations = await TranslateWithProviderAsync(texts, OnEntryTranslated, null, ct);
+        if (translations == null) return; // configuration error, already reported
+
+        for (int i = 0; i < indexMap.Count && i < translations.Count; i++)
+        {
+            var realIdx = indexMap[i];
+            if (!string.IsNullOrEmpty(translations[i]) && string.IsNullOrEmpty(Entries[realIdx].TranslatedText))
+                Entries[realIdx].TranslatedText = translations[i];
+        }
+
+        StatusText = $"Done. {counter.Done} of {counter.Total} entries translated.";
+    }
+
+    /// <summary>
+    /// HoMM3 map texts: names come from the hero glossary (or are transliterated) without any request;
+    /// other texts go to the translator once per distinct text, with highlight tags protected.
+    /// </summary>
+    private async Task TranslateMapTextsAsync(List<int> indexMap, TranslationCounter counter, CancellationToken ct)
+    {
+        var glossary = HommHeroGlossary.Load();
+        var toBulgarian = SelectedLanguage == "Bulgarian";
+        var toCyrillic = toBulgarian || SelectedLanguage == "Russian";
+
+        // 1) Names: glossary / transliteration, no translator involved.
+        var transliterated = new List<int>();
+        var textRows = new List<int>();
+        foreach (var idx in indexMap)
+        {
+            var e = Entries[idx];
+            if (string.IsNullOrWhiteSpace(e.OriginalText))
+                continue;
+            if (!HommMapTexts.IsNameKey(e.MapKey))
+            {
+                textRows.Add(idx);
+                continue;
+            }
+
+            if (toBulgarian)
+            {
+                e.TranslatedText = glossary.Translate(e.OriginalText, out var fromGlossary);
+                if (!fromGlossary) transliterated.Add(idx + 1);
+            }
+            else if (toCyrillic)
+            {
+                // The glossary is Bulgarian (ъ, ДЖ…); Russian gets plain rule-based transliteration.
+                e.TranslatedText = string.Join(' ', e.OriginalText.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(HommHeroGlossary.Transliterate));
+                transliterated.Add(idx + 1);
+            }
+            else
+            {
+                e.TranslatedText = e.OriginalText; // Latin-script target: names stay as they are
+            }
+            SetLastTranslatedIndex(idx);
+            counter.Done++;
+        }
+
+        // 2) Texts: one request item per distinct text, tags replaced by ⟦n⟧ markers.
+        var uniqueTexts = new List<string>();
+        var uniqueTags = new List<List<string>>();
+        var rowsByUnique = new List<List<int>>();
+        var uniqueIndexByText = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var idx in textRows)
+        {
+            var protectedText = HommMapTexts.ProtectTags(Entries[idx].OriginalText, out var tags);
+            if (!uniqueIndexByText.TryGetValue(protectedText, out var u))
+            {
+                u = uniqueTexts.Count;
+                uniqueIndexByText[protectedText] = u;
+                uniqueTexts.Add(protectedText);
+                uniqueTags.Add(tags);
+                rowsByUnique.Add([]);
+            }
+            rowsByUnique[u].Add(idx);
+        }
+
+        var countedRows = new HashSet<int>();
+        void Apply(int u, string text)
+        {
+            if (u < 0 || u >= uniqueTexts.Count || string.IsNullOrEmpty(text)) return;
+            var restored = HommMapTexts.RestoreTags(text, uniqueTags[u]);
+            foreach (var idx in rowsByUnique[u])
+            {
+                Entries[idx].TranslatedText = restored;
+                SetLastTranslatedIndex(idx);
+                if (countedRows.Add(idx)) counter.Done++;
+            }
+            StatusText = $"Translated {counter.Done}/{counter.Total}...";
+        }
+
+        if (uniqueTexts.Count > 0)
+        {
+            var prompt = BuildMapTextsPrompt(glossary, textRows.Select(i => Entries[i].OriginalText), toBulgarian);
+            var translations = await TranslateWithProviderAsync(uniqueTexts, Apply, prompt, ct);
+            if (translations == null) return; // configuration error, already reported
+            // Items the progress callback did not deliver.
+            for (int u = 0; u < translations.Count && u < uniqueTexts.Count; u++)
+                if (rowsByUnique[u].Any(i => !countedRows.Contains(i)))
+                    Apply(u, translations[u]);
+        }
+
+        // 3) Report what needs a human look.
+        var badFormatting = textRows
+            .Where(i => !string.IsNullOrEmpty(Entries[i].TranslatedText)
+                        && !HommMapTexts.FormattingMatches(Entries[i].OriginalText, Entries[i].TranslatedText))
+            .Select(i => i + 1)
+            .ToList();
+        var sb = new StringBuilder($"Done. {counter.Done} of {counter.Total} entries translated");
+        if (uniqueTexts.Count < textRows.Count)
+            sb.Append($" ({textRows.Count - uniqueTexts.Count} repeated texts reused)");
+        sb.Append('.');
+        if (transliterated.Count > 0)
+            sb.Append($" Имена извън речника, транслитерирани автоматично (редове {string.Join(", ", transliterated)}): проверете ги или ги добавете в {HommHeroGlossary.FileName}.");
+        if (badFormatting.Count > 0)
+            sb.Append($" ВНИМАНИЕ: тагове {{…}} или нови редове се различават от оригинала на редове {string.Join(", ", badFormatting)}.");
+        StatusText = sb.ToString();
+    }
+
+    private static string BuildMapTextsPrompt(HommHeroGlossary glossary, IEnumerable<string> texts, bool toBulgarian)
+    {
+        var sb = new StringBuilder(
+            "The lines are texts from a Heroes of Might and Magic III map: the map name and description, " +
+            "signs, event and quest messages. Use the established fantasy game terminology of the target language " +
+            "(e.g. Sawmill, Seer Hut, Ore, Gems, Mercury). Markers such as ⟦0⟧ are formatting tags: copy each one " +
+            "unchanged to the matching place in the translation. Transliterate personal and place names into the " +
+            "target script. Silently fix obvious spelling mistakes of the original. Keep the map name short.");
+
+        if (toBulgarian)
+        {
+            var names = texts.SelectMany(glossary.FindIn).DistinctBy(p => p.Key, StringComparer.OrdinalIgnoreCase).ToList();
+            if (names.Count > 0)
+                sb.Append(" Use exactly these names: ").Append(string.Join(", ", names.Select(p => $"{p.Key} = {p.Value}"))).Append('.');
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Translates <paramref name="texts"/> with the provider selected for this tab. <paramref name="onEntryTranslated"/>
+    /// is called per item as results arrive. Returns null (after setting StatusText) when the provider is not configured.
+    /// <paramref name="extraInstructions"/> reaches only AI providers.
+    /// </summary>
+    private async Task<List<string>?> TranslateWithProviderAsync(
+        List<string> texts, Action<int, string> onEntryTranslated, string? extraInstructions, CancellationToken ct)
+    {
+        var settings = _settingsService.Settings;
+        var progress = new Progress<int>(p => Progress = p);
+
+        if (settings.UseAzureTranslatorForSubtitles)
+        {
+            if (string.IsNullOrWhiteSpace(settings.AzureTranslatorApiKey))
+            {
+                StatusText = "Error: Azure Translator API key not set. Go to Settings tab.";
+                return null;
+            }
+            return await _translationService.TranslateAzureTranslatorBatchAsync(
+                texts, SelectedLanguage,
+                settings.AzureTranslatorApiKey, settings.AzureTranslatorEndpoint, settings.AzureTranslatorRegion,
+                progress, onEntryTranslated, ct, settings.DelayBetweenRequestsMs);
+        }
+
+        if (settings.UseDeepLForSubtitles)
+        {
+            if (string.IsNullOrWhiteSpace(settings.DeepLApiKey))
+            {
+                StatusText = "Error: DeepL API key not set. Go to Settings tab.";
+                return null;
+            }
+            return await _translationService.TranslateDeepLBatchAsync(
+                texts, SelectedLanguage, settings.DeepLApiKey, settings.DeepLFreeApi,
+                progress, onEntryTranslated, ct, settings.DelayBetweenRequestsMs);
+        }
+
+        if (settings.UseDeepLXForSubtitles)
+            return await _translationService.TranslateDeepLXBatchAsync(
+                texts, SelectedLanguage, settings.DeepLXEndpoint, settings.DeepLXToken,
+                progress, onEntryTranslated, ct, settings.DelayBetweenRequestsMs);
+
+        if (settings.UseGoogleTranslateForSubtitles)
+            return await _translationService.TranslateGoogleFreeBatchAsync(
+                texts, SelectedLanguage,
+                progress, onEntryTranslated, ct, settings.DelayBetweenRequestsMs);
+
+        var apiKey = settings.ActiveApiKey;
+        if (string.IsNullOrWhiteSpace(apiKey) && settings.ActiveProviderRequiresApiKey)
+        {
+            StatusText = "Error: API key not set. Go to Settings tab.";
+            return null;
+        }
+        return await _translationService.TranslateSubtitleBatchAsync(
+            texts, SelectedLanguage, apiKey, settings.ActiveModel, settings.ActiveEndpoint,
+            settings.BatchSize, settings.DelayBetweenRequestsMs,
+            progress, onEntryTranslated, settings, ct, LocalBatchSize, extraInstructions);
     }
 
     public void PersistSessionState()

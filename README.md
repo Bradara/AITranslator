@@ -10,6 +10,7 @@ AITrans е AI-базирано приложение за превод, изгр�
 - [Изисквания](#изисквания)
 - [Стартиране](#стартиране)
   - [Desktop (Windows/macOS/Linux)](#desktop-windowsmacoslinux)
+  - [Инсталиране под Linux](#инсталиране-под-linux)
   - [Browser (WebAssembly)](#browser-webassembly)
   - [Android](#android)
   - [iOS](#ios)
@@ -49,7 +50,7 @@ AITrans.sln
 
 ## Изисквания
 
-- [.NET SDK 9.0+](https://dotnet.microsoft.com/download) (тествано с 9.0 и 10.0 SDK)
+- [.NET SDK 10.0+](https://dotnet.microsoft.com/download)
 - За **Browser**: workloads `wasm-tools`
   ```powershell
   dotnet workload install wasm-tools
@@ -67,6 +68,31 @@ AITrans.sln
 ```powershell
 dotnet run --project AITrans.Desktop
 ```
+
+### Инсталиране под Linux
+
+`AITrans.Desktop/install-linux.sh` инсталира приложението за текущия потребител (без root) и със същата команда
+го обновява след промени в кода:
+
+```bash
+./AITrans.Desktop/install-linux.sh                 # инсталира или обновява
+./AITrans.Desktop/install-linux.sh --no-desktop    # без икона на работния плот
+./AITrans.Desktop/install-linux.sh --uninstall     # премахва приложението, иконата и менюто
+```
+
+Скриптът:
+
+- публикува **self-contained** Release билд в `~/.local/share/AITrans` (~150 MB). .NET е вътре, затова
+  приложението тръгва и от менюто, където `DOTNET_ROOT` от `~/.bashrc` не се вижда. Друга папка се задава с
+  `AITRANS_INSTALL_DIR=/път ./AITrans.Desktop/install-linux.sh`;
+- компилира в `AITrans.new` и чак накрая сменя старата папка с нея: при грешка в компилацията старата версия
+  остава, а файлове, които новата версия вече не ползва, не се натрупват;
+- спира с грешка, ако AITrans е пуснат. Затворете го и пуснете скрипта отново;
+- слага икона (нужен е ImageMagick), запис в менюто (**Office → AITrans**) и икона на работния плот.
+
+Настройките и кешът са в `~/.config/AITrans` и не се трият нито при обновяване, нито при `--uninstall`.
+Скриптът работи на x86_64 и aarch64. Тестван е на Fedora 45 с KDE. Първия път KDE може да попита дали
+имате доверие на иконата на работния плот: изберете „Пускане“.
 
 ### Browser (WebAssembly)
 
@@ -112,6 +138,13 @@ adb install -r AITrans.Android/bin/Debug/net10.0-android/com.CompanyName.AITrans
 - Google Translate (без ключ — неофициален безплатен уеб endpoint)
 
 ## Известни ограничения по платформи
+
+- **Linux, локален TTS:** гласовете идват от Speech Dispatcher (всички инсталирани модули, напр. espeak-ng и
+  [BGMTTS](https://huggingface.co/monydochev/bgmtts) за български чрез неговия `linux/install.sh`). Ако
+  Speech Dispatcher липсва, се ползва директно `espeak-ng`. Паузата спира в края на текущото изречение.
+- **Linux, WYSIWYG редактор:** пакетът WebView търси `libwebkit2gtk-4.0`, която новите дистрибуции (Fedora 40+)
+  вече не предлагат. `LinuxWebKitCompat` го пренасочва към наличната `webkit2gtk4.1`
+  (`sudo dnf install webkit2gtk4.1`).
 
 - **Text-to-Speech** (Microsoft Cognitive Services Speech SDK) няма native билд за `browser-wasm` — четенето на глас не работи в Browser версията.
 - **Отваряне/запис на файлове** в Browser (и частично Android с `content://` URI-та) минава през stream-based `IStorageFile` API вместо директни пътеки — работи за Markdown/Subtitles/Preview, но **EPUB/FB2 import-export и Flashcard CSV все още разчитат на директни файлови пътеки** и не са напълно пренесени.

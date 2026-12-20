@@ -73,11 +73,27 @@ public partial class SubtitlesView : UserControl
         {
             _subscribedVm = vm;
             vm.PropertyChanged += OnVmPropertyChanged;
+            UpdateColumnsForMode(vm);
+        }
+    }
+
+    /// <summary>The second column shows the time code for SRT and the JSON key for HoMM3 map texts.</summary>
+    private void UpdateColumnsForMode(SubtitlesViewModel vm)
+    {
+        if (SubtitleGrid?.Columns.Count > 1 && SubtitleGrid.Columns[1] is { } timeColumn)
+        {
+            timeColumn.Header = vm.IsMapTextsMode ? "Key" : "Time";
+            timeColumn.Width = new DataGridLength(vm.IsMapTextsMode ? 260 : 180);
         }
     }
 
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(SubtitlesViewModel.IsMapTextsMode) && sender is SubtitlesViewModel modeVm)
+        {
+            UpdateColumnsForMode(modeVm);
+            return;
+        }
         if (e.PropertyName != nameof(SubtitlesViewModel.ScrollToRow)) return;
         if (sender is not SubtitlesViewModel vm || vm.ScrollToRow < 0) return;
 
@@ -206,10 +222,12 @@ public partial class SubtitlesView : UserControl
 
         var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Open SRT File",
+            Title = "Open SRT or Heroes 3 map texts",
             AllowMultiple = false,
             FileTypeFilter = [
-                new FilePickerFileType("SRT Subtitles") { Patterns = ["*.srt"] }
+                new FilePickerFileType("SRT subtitles / Heroes 3 map texts") { Patterns = ["*.srt", "*.json"] },
+                new FilePickerFileType("SRT Subtitles") { Patterns = ["*.srt"] },
+                new FilePickerFileType("Heroes 3 map texts (homm-hub.com)") { Patterns = ["*.json"] }
             ]
         });
 
@@ -224,12 +242,17 @@ public partial class SubtitlesView : UserControl
         var topLevel = TopLevel.GetTopLevel(this);
         if (topLevel == null) return;
 
+        if (DataContext is not SubtitlesViewModel vm) return;
+        var mapTexts = vm.IsMapTextsMode;
         var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Save Translated SRT",
-            DefaultExtension = "srt",
+            Title = mapTexts ? "Save translated map texts" : "Save Translated SRT",
+            DefaultExtension = mapTexts ? "json" : "srt",
+            SuggestedFileName = vm.SuggestedSaveFileName(),
             FileTypeChoices = [
-                new FilePickerFileType("SRT Subtitles") { Patterns = ["*.srt"] }
+                mapTexts
+                    ? new FilePickerFileType("Heroes 3 map texts (homm-hub.com)") { Patterns = ["*.json"] }
+                    : new FilePickerFileType("SRT Subtitles") { Patterns = ["*.srt"] }
             ]
         });
 

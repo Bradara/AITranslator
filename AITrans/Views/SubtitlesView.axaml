@@ -10,7 +10,8 @@
   <DockPanel Margin="10">
     <!-- Top Controls -->
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="0,0,0,10">
-      <Button x:Name="OpenFileBtn" Content="📂 Open SRT" Click="OnOpenFileClick" />
+      <Button x:Name="OpenFileBtn" Content="📂 Open" Click="OnOpenFileClick"
+              ToolTip.Tip="SRT субтитри или JSON с текстове от карта за Heroes 3 (homm-hub.com/translate)" />
       <ComboBox ItemsSource="{Binding AvailableLanguages}" SelectedItem="{Binding SelectedLanguage}" Width="150" />
       <ComboBox ItemsSource="{Binding AvailableTranslationProviders}" SelectedItem="{Binding TranslationProviderMode}"
                 Width="110" ToolTip.Tip="Доставчик за превод" />
