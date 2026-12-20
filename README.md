@@ -80,13 +80,6 @@ dotnet run --project AITrans.Desktop
 ./AITrans.Desktop/install-linux.sh --uninstall     # премахва приложението, иконата и менюто
 ```
 
-Преди да инсталирате, пробвайте промените направо от кода:
-
-```bash
-dotnet run --project AITrans.Desktop                                   # с вашите настройки (~/.config/AITrans)
-XDG_CONFIG_HOME=/tmp/aitrans-test dotnet run --project AITrans.Desktop # с празни настройки, без да пипа истинските
-```
-
 Скриптът:
 
 - публикува **self-contained** Release билд в `~/.local/share/AITrans` (~150 MB). .NET е вътре, затова
