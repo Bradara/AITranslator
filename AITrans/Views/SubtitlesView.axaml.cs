@@ -237,6 +237,13 @@ public partial class SubtitlesView : UserControl
         }
     }
 
+    private void OnCloseFileConfirmClick(object? sender, RoutedEventArgs e)
+    {
+        CloseFileBtn.Flyout?.Hide();
+        if (DataContext is SubtitlesViewModel vm)
+            vm.CloseFile();
+    }
+
     private async void OnLoadTranslationClick(object? sender, RoutedEventArgs e)
     {
         var topLevel = TopLevel.GetTopLevel(this);

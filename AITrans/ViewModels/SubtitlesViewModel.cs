@@ -21,9 +21,11 @@ public partial class SubtitlesViewModel : ViewModelBase
     private CancellationTokenSource? _cts;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCloseFile))]
     private ObservableCollection<SrtEntry> _entries = [];
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCloseFile))]
     private bool _isTranslating;
 
     [ObservableProperty]
@@ -42,6 +44,7 @@ public partial class SubtitlesViewModel : ViewModelBase
     private int _localBatchSize = 1;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCloseFile))]
     private string? _loadedFilePath;
 
     [ObservableProperty]
@@ -67,6 +70,9 @@ public partial class SubtitlesViewModel : ViewModelBase
     public string[] AvailableTranslationProviders { get; } = ["С ИИ", "DeepL", "DeepLX", "Azure", "Google"];
 
     public bool HasEntries => Entries.Count > 0;
+
+    /// <summary>There is something to close, and no translation is writing into it.</summary>
+    public bool CanCloseFile => !IsTranslating && (Entries.Count > 0 || LoadedFilePath != null);
 
     /// <summary>True when the loaded file is a HoMM3 map-texts JSON (homm-hub.com) instead of an SRT.</summary>
     public bool IsMapTextsMode => Entries.Count > 0 && Entries[0].IsMapText;
@@ -159,6 +165,7 @@ public partial class SubtitlesViewModel : ViewModelBase
 
         ReindexEntries();
         OnPropertyChanged(nameof(HasEntries));
+        OnPropertyChanged(nameof(CanCloseFile));
 
         StatusText = "Inserted new row.";
         ScrollToRow = insertAt;
@@ -279,6 +286,24 @@ public partial class SubtitlesViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasEntries));
         UpdateCacheInfo(displayPath);
         ScrollToRow = GetRestoreRowIndex();
+    }
+
+    /// <summary>Closes the original and its translation and empties the tab. Files on disk and
+    /// cached sessions are not touched.</summary>
+    public void CloseFile()
+    {
+        if (!CanCloseFile) return;
+        PersistSessionState(); // the last row is remembered for the next time the file is opened
+
+        Entries = [];
+        LoadedFilePath = null;
+        _selectedIndices = [];
+        _lastSelectedIndex = -1;
+        _lastTranslatedIndex = -1;
+        Progress = 0;
+        OnPropertyChanged(nameof(HasEntries));
+        UpdateCacheInfo(null);
+        StatusText = "Файлът е затворен.";
     }
 
     /// <summary>Loads a previously saved translation into the Translation column, next to the

@@ -26,12 +26,15 @@ public partial class MarkdownViewModel : ViewModelBase
     private CancellationTokenSource? _speechCts;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCloseFile))]
     private string _inputText = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCloseFile))]
     private ObservableCollection<MarkdownEntry> _paragraphs = [];
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCloseFile))]
     private bool _isTranslating;
 
     [ObservableProperty]
@@ -53,11 +56,13 @@ public partial class MarkdownViewModel : ViewModelBase
     private string _statusText = "Ready";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCloseFile))]
     private string? _loadedFilePath;
 
     /// <summary>Raw YAML front matter block (including the --- delimiters), or null if the file has none.
     /// Kept separate from InputText so it doesn't end up parsed as a translatable paragraph.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCloseFile))]
     private string? _yamlFrontMatter;
 
     [ObservableProperty]
@@ -107,6 +112,10 @@ public partial class MarkdownViewModel : ViewModelBase
     public string[] AvailableTranslationProviders { get; } = ["С ИИ", "DeepL", "DeepLX", "Azure", "Google"];
 
     public bool HasParagraphs => Paragraphs.Count > 0;
+
+    /// <summary>There is something to close, and no translation is writing into it.</summary>
+    public bool CanCloseFile => !IsTranslating
+        && (Paragraphs.Count > 0 || InputText.Length > 0 || LoadedFilePath != null || YamlFrontMatter != null);
 
     internal CacheService CacheService => _cacheService;
 
@@ -441,6 +450,7 @@ public partial class MarkdownViewModel : ViewModelBase
         ReindexParagraphs();
         SyncInputTextFromParagraphs();
         OnPropertyChanged(nameof(HasParagraphs));
+        OnPropertyChanged(nameof(CanCloseFile));
         PerformSearch();
 
         StatusText = "Inserted new row.";
@@ -472,6 +482,30 @@ public partial class MarkdownViewModel : ViewModelBase
         ParseParagraphs();
         RequestRestoreScroll();
         StatusText = $"Loaded {Paragraphs.Count} paragraphs from {fileName}";
+    }
+
+    /// <summary>Closes the original and its translation and empties the tab. Files on disk and
+    /// cached sessions are not touched.</summary>
+    public void CloseFile()
+    {
+        if (!CanCloseFile) return;
+        if (IsSpeaking) StopSpeech();
+        PersistSessionState(); // the last row is remembered for the next time the file is opened
+
+        Paragraphs = [];
+        InputText = "";
+        YamlFrontMatter = null;
+        LoadedFilePath = null;
+        _selectedIndices = [];
+        _lastSelectedIndex = -1;
+        _lastTranslatedIndex = -1;
+        CurrentRowNumber = 1;
+        GoToRowNumber = 1;
+        Progress = 0;
+        PerformSearch();
+        OnPropertyChanged(nameof(HasParagraphs));
+        UpdateCacheInfo();
+        StatusText = "Файлът е затворен.";
     }
 
     /// <summary>Loads a previously saved translation into the Translation column, next to the

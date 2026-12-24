@@ -11,6 +11,18 @@
     <!-- Top Controls -->
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="0,0,0,10">
       <Button x:Name="OpenFileBtn" Content="📂 Open MD" Click="OnOpenFileClick" />
+      <Button x:Name="CloseFileBtn" Content="✖ Close" IsEnabled="{Binding CanCloseFile}"
+              ToolTip.Tip="Затвори оригинала и превода и изчисти таба">
+        <Button.Flyout>
+          <Flyout Placement="BottomEdgeAlignedLeft">
+            <StackPanel Spacing="10" MaxWidth="320">
+              <TextBlock TextWrapping="Wrap"
+                         Text="Оригиналът и преводът ще бъдат затворени. Незаписаните промени ще се загубят." />
+              <Button Content="✖ Затвори" Click="OnCloseFileConfirmClick" />
+            </StackPanel>
+          </Flyout>
+        </Button.Flyout>
+      </Button>
       <Button x:Name="ImportEbookBtn" Content="📥 Import EPUB/FB2" Click="OnImportEbookClick" />
       <ComboBox ItemsSource="{Binding AvailableLanguages}" SelectedItem="{Binding SelectedLanguage}" Width="150" />
       <ComboBox ItemsSource="{Binding AvailableTranslationProviders}" SelectedItem="{Binding TranslationProviderMode}"

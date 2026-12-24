@@ -71,8 +71,7 @@ dotnet run --project AITrans.Desktop
 
 ### Инсталиране под Linux
 
-`AITrans.Desktop/install-linux.sh` инсталира приложението за текущия потребител (без root) и със същата команда
-го обновява след промени в кода:
+`AITrans.Desktop/install-linux.sh` инсталира приложението за текущия потребител (без root) и със същата команда го обновява след промени в кода:
 
 ```bash
 ./AITrans.Desktop/install-linux.sh                 # инсталира или обновява
