@@ -10,11 +10,22 @@
   <DockPanel Margin="10">
     <!-- Top Controls -->
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="0,0,0,10">
-      <Button x:Name="OpenFileBtn" Content="📂 Open" Click="OnOpenFileClick"
-              ToolTip.Tip="SRT субтитри или JSON с текстове от карта за Heroes 3 (homm-hub.com/translate)" />
-      <Button x:Name="CloseFileBtn" Content="✖ Close" IsEnabled="{Binding CanCloseFile}"
-              ToolTip.Tip="Затвори оригинала и превода и изчисти таба">
+      <Button x:Name="FileMenuBtn" Content="📁 Файл ▾">
         <Button.Flyout>
+          <MenuFlyout Placement="BottomEdgeAlignedLeft">
+            <MenuItem Header="📂 Отвори…" Click="OnOpenFileClick"
+                      ToolTip.Tip="SRT субтитри или JSON с текстове от карта за Heroes 3 (homm-hub.com/translate)" />
+            <Separator />
+            <MenuItem Header="📂 Зареди превод…" Click="OnLoadTranslationClick"
+                      ToolTip.Tip="Зареди записан превод в дясната колона, срещу вече отворения оригинал" />
+            <MenuItem Header="💾 Запиши превода…" Click="OnSaveFileClick" />
+            <Separator />
+            <MenuItem Header="✖ Затвори" Click="OnCloseFileClick" IsEnabled="{Binding CanCloseFile}"
+                      ToolTip.Tip="Затвори оригинала и превода и изчисти таба" />
+          </MenuFlyout>
+        </Button.Flyout>
+        <!-- Shown by "Затвори" in the menu above -->
+        <FlyoutBase.AttachedFlyout>
           <Flyout Placement="BottomEdgeAlignedLeft">
             <StackPanel Spacing="10" MaxWidth="420">
               <TextBlock TextWrapping="Wrap"
@@ -26,7 +37,7 @@
               </StackPanel>
             </StackPanel>
           </Flyout>
-        </Button.Flyout>
+        </FlyoutBase.AttachedFlyout>
       </Button>
       <ComboBox ItemsSource="{Binding AvailableLanguages}" SelectedItem="{Binding SelectedLanguage}" Width="150" />
       <ComboBox ItemsSource="{Binding AvailableTranslationProviders}" SelectedItem="{Binding TranslationProviderMode}"
@@ -35,16 +46,26 @@
                  ToolTip.Tip="Брой субтитри, изпращани заедно в една заявка при локален доставчик (Ollama/LM Studio). По-голяма стойност дава повече контекст за кратки реплики." />
       <NumericUpDown Value="{Binding LocalBatchSize}" Minimum="1" Maximum="20" Increment="1" Width="120"
                      ToolTip.Tip="Брой субтитри, изпращани заедно в една заявка при локален доставчик (Ollama/LM Studio). По-голяма стойност дава повече контекст за кратки реплики." />
-      <Button Content="▶ Translate All" Command="{Binding TranslateCommand}" />
-      <Button Content="▶ Selected" Command="{Binding TranslateSelectedCommand}" ToolTip.Tip="Translate only selected rows" />
-      <Button Content="▶ From Here" Command="{Binding TranslateFromSelectedCommand}" ToolTip.Tip="Translate from selected row to end" />
-      <Button Content="⏹ Cancel" Command="{Binding CancelTranslationCommand}" IsVisible="{Binding IsTranslating}" />
-      <Button x:Name="SaveFileBtn" Content="💾 Save" Click="OnSaveFileClick" />
-      <Button x:Name="LoadTranslationBtn" Content="📂 Load Translation" Click="OnLoadTranslationClick"
-              ToolTip.Tip="Зареди записан превод в дясната колона, срещу вече отворения оригинал" />
-      <Separator Width="1" Background="Gray" VerticalAlignment="Stretch" Margin="4,0" />
-      <Button Content="🗄 Cache" Command="{Binding SaveCacheCommand}" ToolTip.Tip="Save current translation session to database" />
-      <Button Content="♫ Restore" x:Name="RestoreBtn" Click="OnRestoreCacheClick" IsEnabled="{Binding HasCache}" ToolTip.Tip="Izberi kesh sesiq za vръщане" />
+      <Button Content="🌐 Превод ▾">
+        <Button.Flyout>
+          <MenuFlyout Placement="BottomEdgeAlignedLeft">
+            <MenuItem Header="▶ Преведи всичко" Command="{Binding TranslateCommand}" />
+            <MenuItem Header="▶ Преведи избраните редове" Command="{Binding TranslateSelectedCommand}" />
+            <MenuItem Header="▶ Преведи от избрания ред до края" Command="{Binding TranslateFromSelectedCommand}" />
+          </MenuFlyout>
+        </Button.Flyout>
+      </Button>
+      <Button Content="⏹ Спри превода" Command="{Binding CancelTranslationCommand}" IsVisible="{Binding IsTranslating}" />
+      <Button Content="🗄 Кеш ▾">
+        <Button.Flyout>
+          <MenuFlyout Placement="BottomEdgeAlignedLeft">
+            <MenuItem Header="🗄 Запази в кеша" Command="{Binding SaveCacheCommand}"
+                      ToolTip.Tip="Запази текущия превод в базата данни на приложението" />
+            <MenuItem Header="♫ Възстанови от кеша…" Click="OnRestoreCacheClick" IsEnabled="{Binding HasCache}"
+                      ToolTip.Tip="Избери запазена сесия за връщане" />
+          </MenuFlyout>
+        </Button.Flyout>
+      </Button>
       <ProgressBar IsVisible="{Binding IsTranslating}" Value="{Binding Progress}" Maximum="100" Width="200" MinHeight="20" />
     </StackPanel>
 

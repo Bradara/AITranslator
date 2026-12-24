@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -237,18 +238,22 @@ public partial class SubtitlesView : UserControl
         }
     }
 
+    // Posted, so the menu the click came from is gone before the question opens in its place.
+    private void OnCloseFileClick(object? sender, RoutedEventArgs e) =>
+        Dispatcher.UIThread.Post(() => FlyoutBase.ShowAttachedFlyout(FileMenuBtn));
+
     private void OnCloseFileConfirmClick(object? sender, RoutedEventArgs e)
     {
-        CloseFileBtn.Flyout?.Hide();
+        FlyoutBase.GetAttachedFlyout(FileMenuBtn)?.Hide();
         if (DataContext is SubtitlesViewModel vm)
             vm.CloseFile();
     }
 
-    private void OnCloseFileCancelClick(object? sender, RoutedEventArgs e) => CloseFileBtn.Flyout?.Hide();
+    private void OnCloseFileCancelClick(object? sender, RoutedEventArgs e) => FlyoutBase.GetAttachedFlyout(FileMenuBtn)?.Hide();
 
     private async void OnCloseFileSaveClick(object? sender, RoutedEventArgs e)
     {
-        CloseFileBtn.Flyout?.Hide();
+        FlyoutBase.GetAttachedFlyout(FileMenuBtn)?.Hide();
         if (DataContext is not SubtitlesViewModel vm || !await SaveTranslationWithPickerAsync(vm)) return;
 
         var saved = vm.StatusText; // may hold a warning about the saved text

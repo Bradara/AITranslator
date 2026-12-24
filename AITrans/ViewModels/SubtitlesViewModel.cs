@@ -328,7 +328,7 @@ public partial class SubtitlesViewModel : ViewModelBase
         if (IsTranslating)
             StatusText = "Изчакайте или прекратете текущия превод, преди да заредите друг.";
         else if (Entries.Count == 0)
-            StatusText = "Първо заредете оригинала с Open, после превода към него.";
+            StatusText = "Първо заредете оригинала от меню Файл, после превода към него.";
         else
             return true;
         return false;

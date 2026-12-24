@@ -38,9 +38,11 @@ public partial class MarkdownViewModel : ViewModelBase
     private bool _isTranslating;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanPauseSpeech))]
     private bool _isSpeaking;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanPauseSpeech))]
     private bool _isSpeechPaused;
 
     [ObservableProperty]
@@ -110,6 +112,8 @@ public partial class MarkdownViewModel : ViewModelBase
     public string[] AvailableLanguages { get; } = ["Bulgarian", "Russian", "English"];
 
     public string[] AvailableTranslationProviders { get; } = ["С ИИ", "DeepL", "DeepLX", "Azure", "Google"];
+
+    public bool CanPauseSpeech => IsSpeaking && !IsSpeechPaused;
 
     public bool HasParagraphs => Paragraphs.Count > 0;
 
@@ -532,7 +536,7 @@ public partial class MarkdownViewModel : ViewModelBase
         }
         if (Paragraphs.Count == 0) ParseParagraphs(); // pasted text that hasn't been parsed yet
         if (Paragraphs.Count > 0) return true;
-        StatusText = "Първо заредете оригинала с Open MD, после превода към него.";
+        StatusText = "Първо заредете оригинала от меню Файл, после превода към него.";
         return false;
     }
 
