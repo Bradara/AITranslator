@@ -87,7 +87,8 @@ internal static class PiperSpeech
     public static (string Path, string[] Args)? FindAudioPlayer()
     {
         // The short latency keeps Pause responsive: buffered sound still plays after the process is stopped.
-        if (FindOnPath("paplay") is { } paplay) return (paplay, ["--latency-msec=100"]);
+        // The sound server remembers the volume per client name: an own name keeps it apart from other uses of paplay.
+        if (FindOnPath("paplay") is { } paplay) return (paplay, ["--client-name=AITrans", "--latency-msec=100"]);
         if (FindOnPath("pw-play") is { } pwPlay) return (pwPlay, []);
         if (FindOnPath("aplay") is { } aplay) return (aplay, ["-q"]);
         if (FindOnPath("ffplay") is { } ffplay) return (ffplay, ["-nodisp", "-autoexit", "-loglevel", "quiet"]);

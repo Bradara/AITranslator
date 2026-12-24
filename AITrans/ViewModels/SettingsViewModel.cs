@@ -64,7 +64,7 @@ public partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private string _chatOpenAiModel = "gpt-4o-mini";
     [ObservableProperty] private string _chatGitHubCopilotModel = "gpt-4o";
     [ObservableProperty] private string _chatOpenRouterModel = "google/gemini-2.0-flash-exp:free";
-    [ObservableProperty] private string _chatGeminiModel = "gemini-2.0-flash";
+    [ObservableProperty] private string _chatGeminiModel = "gemini-3.6-flash";
     [ObservableProperty] private string _chatDeepSeekModel = "deepseek-chat";
     [ObservableProperty] private string _chatGroqModel = "llama-3.3-70b-versatile";
     [ObservableProperty] private string _chatOllamaLmStudioModel = "llama3";
@@ -113,7 +113,7 @@ public partial class SettingsViewModel : ViewModelBase
     private string _openRouterModel = "deepseek/deepseek-chat-v3-0324:free";
 
     [ObservableProperty]
-    private string _geminiModel = "gemini-2.0-flash";
+    private string _geminiModel = "gemini-3.6-flash";
 
     [ObservableProperty]
     private string _deepSeekModel = "deepseek-chat";
@@ -430,13 +430,68 @@ public partial class SettingsViewModel : ViewModelBase
             GroqModel = GroqModels[Math.Max(0, idx - 1)];
     }
 
-    public string[] GeminiModels { get; } = [
-        "gemini-2.0-flash",
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
-        "gemini-1.5-flash",
-        "gemini-1.5-pro",
-    ];
+    [ObservableProperty]
+    private ObservableCollection<GeminiModelInfo> _geminiModels = [];
+
+    [RelayCommand]
+    private async Task FetchGeminiModelsAsync()
+    {
+        if (string.IsNullOrWhiteSpace(GeminiApiKey))
+        {
+            StatusText = "Enter Gemini API key first.";
+            return;
+        }
+
+        IsFetchingModels = true;
+        StatusText = "Fetching models from Gemini...";
+
+        try
+        {
+            var result = await _translationService.FetchGeminiModelsAsync(
+                GeminiApiKey.Trim(), _settingsService.Settings.GeminiModels);
+            var models = result.Models;
+            if (models.Count == 0)
+            {
+                StatusText = "Gemini returned no text models.";
+                return;
+            }
+
+            // A retired model is replaced, otherwise every request would keep failing.
+            var model = PickGeminiModel(models, GeminiModel);
+            var chatModel = PickGeminiModel(models, ChatGeminiModel);
+            var replaced = new[] { (Old: GeminiModel, New: model), (Old: ChatGeminiModel, New: chatModel) }
+                .Where(r => r.Old != r.New)
+                .Distinct()
+                .Select(r => $" {r.Old} is no longer available, switched to {r.New}.");
+            var notes = string.Concat(replaced);
+
+            _settingsService.Settings.GeminiModels = models;
+            GeminiModels = new ObservableCollection<GeminiModelInfo>(models);
+            GeminiModel = model;
+            ChatGeminiModel = chatModel;
+            _settingsService.Save();
+
+            StatusText = $"Found {models.Count} Gemini models, {models.Count(m => m.IsFreeTier)} free.{notes}"
+                + (result.PricingLoaded ? "" : " The pricing page is unavailable; free/paid marks may be outdated.");
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Error fetching models: {ex.Message}";
+        }
+        finally
+        {
+            IsFetchingModels = false;
+        }
+    }
+
+    /// <summary>Keeps the current model if it still exists, otherwise picks a default one, free if possible.</summary>
+    private static string PickGeminiModel(System.Collections.Generic.List<GeminiModelInfo> models, string current)
+    {
+        if (models.Any(m => m.Id == current)) return current;
+        var fallback = new AppSettings().GeminiModel;
+        return models.Any(m => m.Id == fallback) ? fallback : models[0].Id;
+    }
+
     public string[] AvailableThemes { get; } = [
         "System", "Light", "Dark",
         "Dracula", "Molokai",
@@ -514,6 +569,12 @@ public partial class SettingsViewModel : ViewModelBase
         OpenAiModel = s.OpenAiModel;
         GitHubCopilotModel = s.GitHubCopilotModel;
         OpenRouterModel = s.OpenRouterModel;
+        // The saved models stay selectable even when they are missing from the list.
+        GeminiModels = new ObservableCollection<GeminiModelInfo>(s.GeminiModels
+            .Concat(new[] { s.GeminiModel, s.ChatGeminiModel }
+                .Where(m => !string.IsNullOrWhiteSpace(m))
+                .Select(m => new GeminiModelInfo(m, null)))
+            .DistinctBy(m => m.Id));
         GeminiModel = s.GeminiModel;
         DeepSeekModel = s.DeepSeekModel;
         GroqModel = s.GroqModel;
@@ -700,7 +761,8 @@ public partial class SettingsViewModel : ViewModelBase
 
     partial void OnGeminiModelChanged(string value)
     {
-        if (_loadingSettings) return;
+        // The ComboBox clears its selection for a moment while the model list is being replaced.
+        if (_loadingSettings || string.IsNullOrEmpty(value)) return;
         _settingsService.Settings.GeminiModel = value;
         _settingsService.Save();
     }
@@ -749,7 +811,8 @@ public partial class SettingsViewModel : ViewModelBase
 
     partial void OnChatGeminiModelChanged(string value)
     {
-        if (_loadingSettings) return;
+        // The ComboBox clears its selection for a moment while the model list is being replaced.
+        if (_loadingSettings || string.IsNullOrEmpty(value)) return;
         _settingsService.Settings.ChatGeminiModel = value;
         _settingsService.Save();
     }

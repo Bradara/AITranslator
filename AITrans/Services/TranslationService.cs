@@ -870,6 +870,63 @@ public class TranslationService
     }
 
     /// <summary>
+    /// Fetches the text models the key has access to from the Gemini API, marked free/paid from
+    /// the official pricing page. When that page is unavailable, <paramref name="known"/> is used.
+    /// </summary>
+    public async Task<GeminiFetchResult> FetchGeminiModelsAsync(
+        string apiKey, IReadOnlyList<GeminiModelInfo> known, CancellationToken ct = default)
+    {
+        var pricingTask = FetchGeminiPricingAsync(ct);
+
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? pageToken = null;
+        do
+        {
+            var url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000";
+            if (pageToken != null)
+                url += $"&pageToken={Uri.EscapeDataString(pageToken)}";
+
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Add("x-goog-api-key", apiKey);
+            using var resp = await HttpClient.SendAsync(req, ct);
+            var json = await resp.Content.ReadAsStringAsync(ct);
+            if (!resp.IsSuccessStatusCode)
+                throw new HttpRequestException(
+                    $"Gemini API error ({(int)resp.StatusCode} {resp.StatusCode}): {json}");
+
+            pageToken = GeminiModelCatalog.ParseModelsPage(json, ids);
+        } while (pageToken != null);
+
+        var pricing = await pricingTask;
+        var pricingLoaded = pricing.Count > 0;
+        if (!pricingLoaded)
+        {
+            foreach (var m in known.Concat(GeminiModelCatalog.Defaults))
+                if (m.IsFree is { } free)
+                    pricing.TryAdd(m.Id, free);
+        }
+
+        return new GeminiFetchResult(GeminiModelCatalog.Combine(ids, pricing), pricingLoaded);
+    }
+
+    /// <summary>Never throws except on cancellation: the model list is useful without prices too.</summary>
+    private static async Task<Dictionary<string, bool>> FetchGeminiPricingAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(20));
+            return GeminiModelCatalog.ParsePricing(
+                await HttpClient.GetStringAsync(GeminiModelCatalog.PricingUrl, cts.Token));
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Debug.WriteLine($"[TranslationService][Gemini] pricing page unavailable: {ex.Message}");
+            return new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>
     /// Fetches currently available free models from OpenRouter API.
     /// </summary>
     public async Task<List<string>> FetchOpenRouterFreeModelsAsync(string apiKey, CancellationToken ct = default)

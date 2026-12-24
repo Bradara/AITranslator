@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using AITrans.Services;
 
 namespace AITrans.Models;
@@ -42,7 +43,7 @@ public class AppSettings
     public string OpenAiModel { get; set; } = "gpt-4o-mini";
     public string GitHubCopilotModel { get; set; } = "gpt-4o";
     public string OpenRouterModel { get; set; } = "google/gemini-2.0-flash-exp:free";
-    public string GeminiModel { get; set; } = "gemini-2.0-flash";
+    public string GeminiModel { get; set; } = "gemini-3.6-flash";
     public string DeepSeekModel { get; set; } = "deepseek-chat";
     public string GroqModel { get; set; } = "llama-3.3-70b-versatile";
     public string OllamaLmStudioModel { get; set; } = "llama3";
@@ -55,7 +56,7 @@ public class AppSettings
     public string ChatOpenAiModel { get; set; } = "gpt-4o-mini";
     public string ChatGitHubCopilotModel { get; set; } = "gpt-4o";
     public string ChatOpenRouterModel { get; set; } = "google/gemini-2.0-flash-exp:free";
-    public string ChatGeminiModel { get; set; } = "gemini-2.0-flash";
+    public string ChatGeminiModel { get; set; } = "gemini-3.6-flash";
     public string ChatDeepSeekModel { get; set; } = "deepseek-chat";
     public string ChatGroqModel { get; set; } = "llama-3.3-70b-versatile";
     public string ChatOllamaLmStudioModel { get; set; } = "llama3";
@@ -86,6 +87,9 @@ public class AppSettings
         "qwen-turbo",
         "qwen-long",
     ];
+
+    // Refreshed by "Fetch models" in Settings.
+    public List<GeminiModelInfo> GeminiModels { get; set; } = GeminiModelCatalog.Defaults;
 
     public List<string> OpenRouterFreeModels { get; set; } =
     [
@@ -294,7 +298,7 @@ public class AppSettings
 
     /// <summary>
     /// The model choices configured in Settings for the given provider — the user-extensible
-    /// picker list where one exists (GitHub Copilot, Groq, OpenRouter, Ollama/LM Studio, Qwen),
+    /// picker list where one exists (GitHub Copilot, Groq, OpenRouter, Ollama/LM Studio, Qwen, Gemini),
     /// otherwise just the single model configured for that provider.
     /// </summary>
     public List<string> GetChatModelOptions(AiProvider provider) => provider switch
@@ -304,6 +308,8 @@ public class AppSettings
         AiProvider.OpenRouter     => OpenRouterFreeModels,
         AiProvider.OllamaLmStudio => OllamaModels,
         AiProvider.Qwen           => QwenModels,
+        // The configured model goes first: it is the one preselected for this provider.
+        AiProvider.Gemini         => [ChatGeminiModel, .. GeminiModels.Select(m => m.Id)],
         _                         => [GetChatModel(provider)]
     };
 

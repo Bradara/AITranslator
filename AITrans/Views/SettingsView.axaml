@@ -3,9 +3,28 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:AITrans.ViewModels"
+             xmlns:m="using:AITrans.Models"
              mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="700"
              x:Class="AITrans.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
+
+  <UserControl.Resources>
+    <!-- Gemini model id with a free/paid mark -->
+    <DataTemplate x:Key="GeminiModelTemplate" x:DataType="m:GeminiModelInfo">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="{Binding Id}" VerticalAlignment="Center" />
+        <TextBlock Text="{Binding Badge}" Classes.free="{Binding IsFreeTier}"
+                   FontSize="11" Opacity="0.6" VerticalAlignment="Center">
+          <TextBlock.Styles>
+            <Style Selector="TextBlock.free">
+              <Setter Property="Foreground" Value="#2E9E4F" />
+              <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+          </TextBlock.Styles>
+        </TextBlock>
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.Resources>
 
   <Grid ColumnDefinitions="*,Auto,*">
 
@@ -109,8 +128,15 @@
           </StackPanel>
           <StackPanel Spacing="4">
             <TextBlock Text="Model" />
-            <ComboBox ItemsSource="{Binding GeminiModels}" SelectedItem="{Binding GeminiModel}" Width="240" />
+            <ComboBox ItemsSource="{Binding GeminiModels}" SelectedValue="{Binding GeminiModel}"
+                      SelectedValueBinding="{Binding Id}" ItemTemplate="{StaticResource GeminiModelTemplate}" Width="300" />
           </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="&#x1F504; Fetch models" Command="{Binding FetchGeminiModelsCommand}"
+                    IsEnabled="{Binding !IsFetchingModels}" Padding="10,5" />
+          </StackPanel>
+          <TextBlock Text="„безплатен“ = достъпен в безплатния план на Gemini API (с лимити) според официалната страница с цени."
+                     FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
           <TextBlock Text="Free API key at aistudio.google.com/app/apikey" FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
         </StackPanel>
 
@@ -255,7 +281,8 @@
         </StackPanel>
         <StackPanel Spacing="4" IsVisible="{Binding IsChatGemini}">
           <TextBlock Text="Model" />
-          <ComboBox ItemsSource="{Binding GeminiModels}" SelectedItem="{Binding ChatGeminiModel}" Width="240" />
+          <ComboBox ItemsSource="{Binding GeminiModels}" SelectedValue="{Binding ChatGeminiModel}"
+                    SelectedValueBinding="{Binding Id}" ItemTemplate="{StaticResource GeminiModelTemplate}" Width="300" />
         </StackPanel>
         <StackPanel Spacing="4" IsVisible="{Binding IsChatDeepSeek}">
           <TextBlock Text="Model" />
