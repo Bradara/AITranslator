@@ -218,7 +218,7 @@ public partial class SettingsViewModel : ViewModelBase
     public string[] SpeechProviderOptions { get; } =
     [
         "Azure Speech (cloud)",
-        OperatingSystem.IsLinux() ? "Local voices (Speech Dispatcher / espeak-ng)" : "Local voices (Windows SAPI)",
+        OperatingSystem.IsLinux() ? "Local voices (Piper / Speech Dispatcher)" : "Local voices (Windows SAPI)",
     ];
 
     [ObservableProperty]
@@ -234,14 +234,11 @@ public partial class SettingsViewModel : ViewModelBase
     /// <summary>"(Auto)" followed by every enabled voice installed in the OS.</summary>
     public ObservableCollection<string> LocalVoiceOptions { get; } = [];
 
-    [ObservableProperty]
-    private string _localVoiceBulgarian = AutoVoiceLabel;
+    /// <summary>The voice chosen for each language that can be spoken.</summary>
+    public LocalVoiceChoice[] LocalVoiceChoices { get; }
 
-    [ObservableProperty]
-    private string _localVoiceRussian = AutoVoiceLabel;
-
-    [ObservableProperty]
-    private string _localVoiceEnglish = AutoVoiceLabel;
+    /// <summary>Languages offered for "Read Original".</summary>
+    public string[] SpeechLanguages { get; } = SpeechService.Languages;
 
     [ObservableProperty]
     private int _localTtsRate;
@@ -483,6 +480,7 @@ public partial class SettingsViewModel : ViewModelBase
         _translationService = translationService;
         _themeService = themeService;
         _speechService = speechService;
+        LocalVoiceChoices = [.. SpeechService.Languages.Select(l => new LocalVoiceChoice(l, LocalVoiceOptions, SaveSpeechSettings))];
         var s = settingsService.Settings;
         SelectedProvider = s.Provider switch
         {
@@ -591,9 +589,8 @@ public partial class SettingsViewModel : ViewModelBase
         SpeechSourceLanguage = s.SpeechSourceLanguage;
         SpeechProviderIndex = SpeechService.ParseProvider(s.SpeechProvider) == SpeechProvider.Local ? 1 : 0;
         LoadLocalVoices();
-        LocalVoiceBulgarian = VoiceOptionFor(s, "Bulgarian");
-        LocalVoiceRussian = VoiceOptionFor(s, "Russian");
-        LocalVoiceEnglish = VoiceOptionFor(s, "English");
+        foreach (var choice in LocalVoiceChoices)
+            choice.Voice = VoiceOptionFor(s, choice.Language);
         LocalTtsRate = Math.Clamp(s.LocalTtsRate, -10, 10);
         EbookWorkingFolder = s.EbookWorkingFolder;
         DefaultLanguage = s.DefaultLanguage;
@@ -807,7 +804,7 @@ public partial class SettingsViewModel : ViewModelBase
             LocalVoiceOptions.Add(v.Name);
         if (voices.Count == 0)
             LocalTtsInfo = OperatingSystem.IsLinux()
-                ? "No local voices found. Install speech-dispatcher and espeak-ng (BGMTTS for Bulgarian: linux/install.sh)."
+                ? "No local voices found. Install Piper with voice models, or speech-dispatcher and espeak-ng (BGMTTS for Bulgarian: linux/install.sh)."
                 : "No local voices found. Install a SAPI5 voice (e.g. BGMTTS for Bulgarian).";
         else if (OperatingSystem.IsLinux())
             // espeak-ng alone brings ~140 voices: summarize per engine instead of listing them all.
@@ -823,7 +820,7 @@ public partial class SettingsViewModel : ViewModelBase
         s.LocalTtsVoices.TryGetValue(language, out var name) && LocalVoiceOptions.Contains(name)
             ? name : AutoVoiceLabel;
 
-    private static void SetVoice(AppSettings s, string language, string option)
+    private static void SetVoice(AppSettings s, string language, string? option)
     {
         if (string.IsNullOrWhiteSpace(option) || option == AutoVoiceLabel)
             s.LocalTtsVoices.Remove(language);
@@ -834,9 +831,8 @@ public partial class SettingsViewModel : ViewModelBase
     private void ApplySpeechSettings(AppSettings s)
     {
         s.SpeechProvider = (IsLocalSpeech ? SpeechProvider.Local : SpeechProvider.Azure).ToString();
-        SetVoice(s, "Bulgarian", LocalVoiceBulgarian);
-        SetVoice(s, "Russian", LocalVoiceRussian);
-        SetVoice(s, "English", LocalVoiceEnglish);
+        foreach (var choice in LocalVoiceChoices)
+            SetVoice(s, choice.Language, choice.Voice);
         s.LocalTtsRate = Math.Clamp(LocalTtsRate, -10, 10);
     }
 
@@ -848,20 +844,16 @@ public partial class SettingsViewModel : ViewModelBase
     }
 
     partial void OnSpeechProviderIndexChanged(int value) => SaveSpeechSettings();
-    partial void OnLocalVoiceBulgarianChanged(string value) => SaveSpeechSettings();
-    partial void OnLocalVoiceRussianChanged(string value) => SaveSpeechSettings();
-    partial void OnLocalVoiceEnglishChanged(string value) => SaveSpeechSettings();
     partial void OnLocalTtsRateChanged(int value) => SaveSpeechSettings();
 
     [RelayCommand]
     private void RefreshLocalVoices()
     {
-        var (bg, ru, en) = (LocalVoiceBulgarian, LocalVoiceRussian, LocalVoiceEnglish);
+        var chosen = LocalVoiceChoices.Select(c => c.Voice).ToList();
         _loadingSettings = true;
         LoadLocalVoices();
-        LocalVoiceBulgarian = LocalVoiceOptions.Contains(bg) ? bg : AutoVoiceLabel;
-        LocalVoiceRussian = LocalVoiceOptions.Contains(ru) ? ru : AutoVoiceLabel;
-        LocalVoiceEnglish = LocalVoiceOptions.Contains(en) ? en : AutoVoiceLabel;
+        foreach (var (choice, voice) in LocalVoiceChoices.Zip(chosen))
+            choice.Voice = voice != null && LocalVoiceOptions.Contains(voice) ? voice : AutoVoiceLabel;
         _loadingSettings = false;
     }
 
@@ -880,6 +872,10 @@ public partial class SettingsViewModel : ViewModelBase
         {
             "Bulgarian" => "Здравейте! Това е тест на локалния синтезатор на реч на български език.",
             "Russian" => "Здравствуйте! Это проверка локального синтезатора речи.",
+            "German" => "Hallo! Dies ist ein Test der lokalen Sprachausgabe.",
+            "French" => "Bonjour ! Ceci est un test de la synthèse vocale locale.",
+            "Spanish" => "¡Hola! Esta es una prueba de la síntesis de voz local.",
+            "Japanese" => "こんにちは。これはローカル音声合成のテストです。",
             _ => "Hello! This is a test of the local text-to-speech voice.",
         };
 

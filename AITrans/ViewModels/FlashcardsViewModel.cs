@@ -220,7 +220,7 @@ public partial class FlashcardsViewModel : ViewModelBase
     private string _backLanguage = "Bulgarian";
 
     public string[] AvailableLanguages { get; } =
-        ["Bulgarian", "Russian", "English", "German", "French", "Spanish"];
+        ["Bulgarian", "Russian", "English", "German", "French", "Spanish", "Japanese"];
 
     // ── Word list state ─────────────────────────────────────────────────────────
 

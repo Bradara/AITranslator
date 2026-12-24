@@ -138,9 +138,20 @@ adb install -r AITrans.Android/bin/Debug/net10.0-android/com.CompanyName.AITrans
 
 ## Известни ограничения по платформи
 
-- **Linux, локален TTS:** гласовете идват от Speech Dispatcher (всички инсталирани модули, напр. espeak-ng и
+- **Linux, локален TTS:** гласовете идват от [Piper](https://github.com/OHF-Voice/piper1-gpl) (вж. по-долу) и от Speech Dispatcher (всички инсталирани модули, напр. espeak-ng и
   [BGMTTS](https://huggingface.co/monydochev/bgmtts) за български чрез неговия `linux/install.sh`). Ако
-  Speech Dispatcher липсва, се ползва директно `espeak-ng`. Паузата спира в края на текущото изречение.
+  Speech Dispatcher липсва, се ползва директно `espeak-ng`. При Speech Dispatcher паузата спира в края на текущото изречение.
+- **Piper TTS (Linux):** открива се автоматично, без настройка. Програмата се търси като `piper-tts` в `PATH`, после в
+  `~/.local/share/piper*/bin/piper` (Python среда), накрая като `piper` в `PATH`. Гласовете (`*.onnx` заедно с `*.onnx.json`)
+  се търсят в `~/.local/share/piper`, `~/.local/share/piper-voices` и `/usr/share/piper-voices`, включително в подпапки.
+  Нов глас се сваля с Python-а от средата на Piper, след което в Settings се натиска **Refresh voices**:
+
+  ```bash
+  <среда на piper>/bin/python -m piper_tts.download_voices en_US-lessac-medium ru_RU-irina-medium \
+    --download-dir ~/.local/share/piper/models
+  ```
+
+  „(Auto)“ предпочита Piper пред espeak-ng. За звука е нужна една от програмите `paplay`, `pw-play`, `aplay` или `ffplay`.
 - **Linux, WYSIWYG редактор:** не е наличен. Linux частта на пакета WebView.Avalonia работи само с Blazor
   (не изпълнява JavaScript и не предава съобщения от страницата), а при опит редакторът замръзваше.
   Preview под Linux се отваря в режим Rendered и има редактор за суров Markdown.

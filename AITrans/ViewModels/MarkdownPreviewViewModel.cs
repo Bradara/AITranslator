@@ -269,7 +269,7 @@ public partial class MarkdownPreviewViewModel : ViewModelBase
 
     public ObservableCollection<ChatMessage> ChatMessages { get; } = [];
 
-    public string[] AvailableLanguages { get; } = ["Bulgarian", "Russian", "English", "German", "French", "Spanish"];
+    public string[] AvailableLanguages { get; } = ["Bulgarian", "Russian", "English", "German", "French", "Spanish", "Japanese"];
 
     public string[] AvailableTranslationProviders { get; } = ["С ИИ", "DeepL", "DeepLX", "Azure", "Google"];
 

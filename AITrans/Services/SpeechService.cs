@@ -17,13 +17,15 @@ public enum SpeechProvider
     /// <summary>Azure Cognitive Services Speech (cloud, needs key + region).</summary>
     Azure,
     /// <summary>Voices installed in the operating system: Windows SAPI5 (e.g. BGMTTS), or on Linux
-    /// Speech Dispatcher modules (espeak-ng, BGMTTS…) with espeak-ng as a fallback.</summary>
+    /// Piper and the Speech Dispatcher modules (espeak-ng, BGMTTS…) with espeak-ng as a fallback.</summary>
     Local,
 }
 
-/// <param name="Module">Linux only: Speech Dispatcher output module (or "espeak-ng" for the fallback).</param>
-/// <param name="EngineVoice">Linux only: the voice name as the module knows it.</param>
-public sealed record LocalVoiceInfo(string Name, string Culture, string Gender, string? Module = null, string? EngineVoice = null);
+/// <param name="Module">Linux only: Speech Dispatcher output module (or "espeak-ng" for the fallback, or "piper").</param>
+/// <param name="EngineVoice">Linux only: the voice name as the module knows it; for Piper the path of the model.</param>
+/// <param name="SpeakerId">Piper only: the speaker of a multi-speaker model.</param>
+public sealed record LocalVoiceInfo(
+    string Name, string Culture, string Gender, string? Module = null, string? EngineVoice = null, int? SpeakerId = null);
 
 public sealed class SpeechService : IDisposable
 {
@@ -35,6 +37,7 @@ public sealed class SpeechService : IDisposable
         ["German"] = "de-DE-ConradNeural",
         ["French"] = "fr-FR-HenriNeural",
         ["Spanish"] = "es-ES-AlvaroNeural",
+        ["Japanese"] = "ja-JP-NanamiNeural",
     };
 
     /// <summary>App language name → two-letter ISO code, used to auto-pick a local voice.</summary>
@@ -46,7 +49,11 @@ public sealed class SpeechService : IDisposable
         ["German"] = "de",
         ["French"] = "fr",
         ["Spanish"] = "es",
+        ["Japanese"] = "ja",
     };
+
+    /// <summary>App languages that can be spoken.</summary>
+    public static string[] Languages { get; } = [.. LanguageIsoMap.Keys];
 
     // Used only to signal a running session to stop.
     private CancellationTokenSource? _activeCts;
@@ -136,8 +143,8 @@ public sealed class SpeechService : IDisposable
 
         if (LanguageIsoMap.TryGetValue(language, out var iso))
         {
-            // Among the voices of the language prefer the main variant ("en-US" over "en-029"),
-            // otherwise keep the list order (on Linux: dedicated engines before espeak-ng).
+            // Among the voices of the language prefer any dedicated engine to espeak-ng (Linux), then the
+            // main variant ("en-US" over "en-029"), otherwise keep the list order.
             var preferred = VoiceMap.TryGetValue(language, out var azureVoice) ? azureVoice[..5] : iso;
             var byCulture = voices
                 .Where(v =>
@@ -145,7 +152,8 @@ public sealed class SpeechService : IDisposable
                     try { return new CultureInfo(v.Culture).TwoLetterISOLanguageName == iso; }
                     catch { return false; }
                 })
-                .OrderBy(v => string.Equals(v.Culture, preferred, StringComparison.OrdinalIgnoreCase)
+                .OrderBy(v => OperatingSystem.IsLinux() && v.Module == LinuxSpeech.EspeakModule ? 1 : 0)
+                .ThenBy(v => string.Equals(v.Culture, preferred, StringComparison.OrdinalIgnoreCase)
                               || string.Equals(v.Culture, iso, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
                 .FirstOrDefault();
             if (byCulture != null) return byCulture.Name;
@@ -442,7 +450,7 @@ public sealed class SpeechService : IDisposable
             {
                 try { synth.Pause(); _localSynthPaused = true; } catch { /* ignore */ }
             }
-            // Speech Dispatcher pauses at the next sentence, espeak-ng immediately.
+            // Speech Dispatcher pauses at the next sentence, Piper and espeak-ng immediately.
             _linuxPlayer?.Pause();
         }
         await Task.CompletedTask;

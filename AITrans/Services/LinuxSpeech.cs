@@ -18,6 +18,7 @@ namespace AITrans.Services;
 /// Local text-to-speech on Linux. Primary backend: Speech Dispatcher, driven directly over its
 /// SSIP socket, which exposes every installed output module (espeak-ng, BGMTTS, RHVoice, …).
 /// Fallback when Speech Dispatcher is not available: the <c>espeak-ng</c> command.
+/// Piper voices are listed next to them and played by <see cref="PiperPlayer"/>.
 /// </summary>
 [SupportedOSPlatform("linux")]
 internal static class LinuxSpeech
@@ -26,7 +27,7 @@ internal static class LinuxSpeech
 
     private static IReadOnlyList<LocalVoiceInfo> _cachedVoices = [];
 
-    /// <summary>Lists the voices of all Speech Dispatcher modules, or of espeak-ng as a fallback.</summary>
+    /// <summary>Lists the voices of all Speech Dispatcher modules (or of espeak-ng as a fallback) and of Piper.</summary>
     public static IReadOnlyList<LocalVoiceInfo> GetVoices()
     {
         var voices = Task.Run(async () =>
@@ -37,10 +38,11 @@ internal static class LinuxSpeech
         }).GetAwaiter().GetResult();
 
         var ordered = voices
+            .Concat(PiperSpeech.ListVoices())
             .GroupBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
-            // Dedicated voices (BGMTTS, RHVoice…) before espeak-ng, so "(Auto)" prefers them.
-            .OrderBy(v => v.Module == EspeakModule ? 1 : 0)
+            // Dedicated voices (BGMTTS, RHVoice…), then Piper, then espeak-ng, so "(Auto)" prefers them.
+            .OrderBy(v => v.Module switch { EspeakModule => 2, PiperSpeech.Module => 1, _ => 0 })
             .ThenBy(v => v.Culture, StringComparer.OrdinalIgnoreCase)
             .ThenBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
@@ -63,10 +65,13 @@ internal static class LinuxSpeech
         variant.StartsWith("female", StringComparison.OrdinalIgnoreCase) ? "Female"
         : variant.StartsWith("male", StringComparison.OrdinalIgnoreCase) ? "Male" : "";
 
-    /// <summary>Opens a player: Speech Dispatcher if reachable, else espeak-ng, else throws.</summary>
+    /// <summary>Opens a player: Piper for its own voices, else Speech Dispatcher, else espeak-ng, else throws.</summary>
     public static async Task<ILinuxSpeechPlayer> OpenPlayerAsync(
         LocalVoiceInfo? voice, string? languageIso, int rate, CancellationToken ct)
     {
+        if (voice is { Module: PiperSpeech.Module, EngineVoice: not null })
+            return new PiperPlayer(voice, rate);
+
         var spd = await SpeechDispatcherClient.TryConnectAsync(ct);
         if (spd != null)
         {

@@ -40,7 +40,7 @@ public partial class AiChatViewModel : ViewModelBase
     [ObservableProperty] private bool _isSpeaking;
     [ObservableProperty] private string _readLanguage = "Bulgarian";
 
-    public string[] AvailableLanguages { get; } = ["Bulgarian", "Russian", "English", "German", "French", "Spanish"];
+    public string[] AvailableLanguages { get; } = ["Bulgarian", "Russian", "English", "German", "French", "Spanish", "Japanese"];
 
     public bool HasStatus => !string.IsNullOrWhiteSpace(StatusText);
 

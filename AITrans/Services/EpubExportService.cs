@@ -741,6 +741,7 @@ blockquote { margin-left: 1em; padding-left: 1em; border-left: 3px solid #ccc; }
             "german" => "de",
             "french" => "fr",
             "spanish" => "es",
+            "japanese" => "ja",
             _ => "en"
         };
     }

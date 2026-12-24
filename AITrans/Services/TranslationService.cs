@@ -236,6 +236,7 @@ public class TranslationService
         "german" => "DE",
         "french" => "FR",
         "spanish" => "ES",
+        "japanese" => "JA",
         _ => language.ToUpperInvariant()
     };
 
@@ -449,6 +450,7 @@ public class TranslationService
         "german" => "de",
         "french" => "fr",
         "spanish" => "es",
+        "japanese" => "ja",
         _ => language.ToLowerInvariant()
     };
 
@@ -519,6 +521,7 @@ public class TranslationService
         "german"    => "de",
         "french"    => "fr",
         "spanish"   => "es",
+        "japanese"  => "ja",
         _           => language.ToLowerInvariant()
     };
 
