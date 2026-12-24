@@ -54,6 +54,23 @@
     <!-- ── Toolbar ─────────────────────────────────────── -->
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
       <Button x:Name="OpenFileBtn" Content="📂 Open MD" Click="OnOpenFileClick" />
+      <!-- Attached rather than Button.Flyout: it only opens when there are unsaved changes -->
+      <Button x:Name="CloseFileBtn" Content="✖ Close" IsEnabled="{Binding CanCloseFile}"
+              Click="OnCloseFileClick" ToolTip.Tip="Затвори документа и изчисти таба">
+        <FlyoutBase.AttachedFlyout>
+          <Flyout Placement="BottomEdgeAlignedLeft">
+            <StackPanel Spacing="10" MaxWidth="420">
+              <TextBlock TextWrapping="Wrap"
+                         Text="Документът има незаписани промени. Да се запишат ли, преди да се затвори?" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="💾 Съхрани" Click="OnCloseFileSaveClick" />
+                <Button Content="✖ Затвори без запис" Click="OnCloseFileConfirmClick" />
+                <Button Content="Откажи" Click="OnCloseFileCancelClick" />
+              </StackPanel>
+            </StackPanel>
+          </Flyout>
+        </FlyoutBase.AttachedFlyout>
+      </Button>
       <Button x:Name="HistoryBtn" Content="📋 История" Click="OnHistoryClick"
               ToolTip.Tip="История на отворени файлове" />
       <Button Content="📘 EPUB" Click="OnExportEpubClick"

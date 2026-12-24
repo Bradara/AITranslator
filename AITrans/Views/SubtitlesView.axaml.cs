@@ -244,6 +244,18 @@ public partial class SubtitlesView : UserControl
             vm.CloseFile();
     }
 
+    private void OnCloseFileCancelClick(object? sender, RoutedEventArgs e) => CloseFileBtn.Flyout?.Hide();
+
+    private async void OnCloseFileSaveClick(object? sender, RoutedEventArgs e)
+    {
+        CloseFileBtn.Flyout?.Hide();
+        if (DataContext is not SubtitlesViewModel vm || !await SaveTranslationWithPickerAsync(vm)) return;
+
+        var saved = vm.StatusText; // may hold a warning about the saved text
+        vm.CloseFile();
+        vm.StatusText = $"{saved} · {vm.StatusText}";
+    }
+
     private async void OnLoadTranslationClick(object? sender, RoutedEventArgs e)
     {
         var topLevel = TopLevel.GetTopLevel(this);
@@ -267,10 +279,15 @@ public partial class SubtitlesView : UserControl
 
     private async void OnSaveFileClick(object? sender, RoutedEventArgs e)
     {
-        var topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel == null) return;
+        if (DataContext is SubtitlesViewModel vm)
+            await SaveTranslationWithPickerAsync(vm);
+    }
 
-        if (DataContext is not SubtitlesViewModel vm) return;
+    /// <summary>Returns false when the user cancelled the picker or the file could not be written.</summary>
+    private async Task<bool> SaveTranslationWithPickerAsync(SubtitlesViewModel vm)
+    {
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel == null) return false;
         var mapTexts = vm.IsMapTextsMode;
         var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
@@ -284,9 +301,16 @@ public partial class SubtitlesView : UserControl
             ]
         });
 
-        if (file != null && DataContext is SubtitlesViewModel vm2)
+        if (file == null) return false;
+        try
         {
-            await vm2.SaveFileAsync(file);
+            await vm.SaveFileAsync(file);
+            return true;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            vm.StatusText = $"Error: {ex.Message}";
+            return false;
         }
     }
 }

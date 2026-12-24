@@ -370,6 +370,18 @@ public partial class MarkdownView : UserControl
             vm.CloseFile();
     }
 
+    private void OnCloseFileCancelClick(object? sender, RoutedEventArgs e) => CloseFileBtn.Flyout?.Hide();
+
+    private async void OnCloseFileSaveClick(object? sender, RoutedEventArgs e)
+    {
+        CloseFileBtn.Flyout?.Hide();
+        if (DataContext is not MarkdownViewModel vm || !await SaveTranslationWithPickerAsync(vm)) return;
+
+        var saved = vm.StatusText; // may hold a warning about the saved text
+        vm.CloseFile();
+        vm.StatusText = $"{saved} · {vm.StatusText}";
+    }
+
     private async void OnLoadTranslationClick(object? sender, RoutedEventArgs e)
     {
         var topLevel = TopLevel.GetTopLevel(this);
@@ -392,10 +404,15 @@ public partial class MarkdownView : UserControl
 
     private async void OnSaveFileClick(object? sender, RoutedEventArgs e)
     {
-        var topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel == null) return;
+        if (DataContext is MarkdownViewModel vm)
+            await SaveTranslationWithPickerAsync(vm);
+    }
 
-        if (DataContext is not MarkdownViewModel vm) return;
+    /// <summary>Returns false when the user cancelled the picker or the file could not be written.</summary>
+    private async Task<bool> SaveTranslationWithPickerAsync(MarkdownViewModel vm)
+    {
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel == null) return false;
 
         var suggestedName = vm.LoadedFilePath is not null
             ? System.IO.Path.GetFileNameWithoutExtension(vm.LoadedFilePath) + "_translated.md"
@@ -411,8 +428,17 @@ public partial class MarkdownView : UserControl
             ]
         });
 
-        if (file != null)
+        if (file == null) return false;
+        try
+        {
             await vm.SaveTranslationAsync(file);
+            return true;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            vm.StatusText = $"Error: {ex.Message}";
+            return false;
+        }
     }
 
     private async void OnSaveOriginalClick(object? sender, RoutedEventArgs e)

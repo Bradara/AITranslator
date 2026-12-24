@@ -16,10 +16,14 @@
               ToolTip.Tip="Затвори оригинала и превода и изчисти таба">
         <Button.Flyout>
           <Flyout Placement="BottomEdgeAlignedLeft">
-            <StackPanel Spacing="10" MaxWidth="320">
+            <StackPanel Spacing="10" MaxWidth="420">
               <TextBlock TextWrapping="Wrap"
-                         Text="Оригиналът и преводът ще бъдат затворени. Незаписаните промени ще се загубят." />
-              <Button Content="✖ Затвори" Click="OnCloseFileConfirmClick" />
+                         Text="Да се запише ли преводът, преди да се затвори файлът?" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="💾 Съхрани превода" Click="OnCloseFileSaveClick" />
+                <Button Content="✖ Затвори без запис" Click="OnCloseFileConfirmClick" />
+                <Button Content="Откажи" Click="OnCloseFileCancelClick" />
+              </StackPanel>
             </StackPanel>
           </Flyout>
         </Button.Flyout>

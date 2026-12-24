@@ -72,6 +72,7 @@ public partial class MarkdownPreviewViewModel : ViewModelBase
     // ──────────────────────────────────────────────────────
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCloseFile))]
     private string _markdownText = "";
 
     [ObservableProperty]
@@ -101,6 +102,7 @@ public partial class MarkdownPreviewViewModel : ViewModelBase
     private string _statusText = "Ready — open a markdown file or paste text below";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCloseFile))]
     private string? _loadedFilePath;
 
     [ObservableProperty]
@@ -252,6 +254,7 @@ public partial class MarkdownPreviewViewModel : ViewModelBase
     private string _chatInput = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCloseFile))]
     private bool _isChatBusy;
 
     [ObservableProperty]
@@ -490,6 +493,35 @@ public partial class MarkdownPreviewViewModel : ViewModelBase
     /// notification, which fires before the new content is in place (and not at all when the
     /// same file is reopened).</summary>
     public event EventHandler? DocumentLoaded;
+
+    /// <summary>There is something to close, and no AI reply is on its way to its chat.</summary>
+    public bool CanCloseFile => !IsChatBusy && (LoadedFilePath != null || MarkdownText.Length > 0);
+
+    /// <summary>Closes the document and empties the tab. The file on disk, its reading position and
+    /// its chat history are kept, and "Back" can reopen it.</summary>
+    public void CloseFile()
+    {
+        if (!CanCloseFile) return;
+        if (IsSpeaking) StopSpeech();
+        PushCurrentToHistory();
+        PersistSessionState();
+
+        _loadingFile = true; // emptying the text is not an edit
+        // Path first, as in LoadFileCore: page 0 of the empty text must not be saved for the closed file.
+        LoadedFilePath = null;
+        _yamlFrontMatter = null;
+        MarkdownText = "";
+        _loadingFile = false;
+        HasUnsavedChanges = false;
+        _selectionStart = 0;
+        _wysiwygRangeStart = -1;
+        ChatMessages.Clear();
+        ChatInput = "";
+        SearchStatusText = "";
+        StatusText = "Файлът е затворен.";
+        GoBackCommand.NotifyCanExecuteChanged();
+        DocumentLoaded?.Invoke(this, EventArgs.Empty); // empties the WYSIWYG editor
+    }
 
     public void PersistSessionState()
     {

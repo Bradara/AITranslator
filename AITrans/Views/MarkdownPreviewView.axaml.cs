@@ -1267,19 +1267,37 @@ public partial class MarkdownPreviewView : UserControl
 
     private async void OnSaveClick(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is not MarkdownPreviewViewModel vm) return;
+        if (DataContext is MarkdownPreviewViewModel vm)
+            await SaveDocumentAsync(vm);
+    }
 
+    /// <summary>Returns false when the user cancelled the picker or the file could not be written.</summary>
+    private async Task<bool> SaveDocumentAsync(MarkdownPreviewViewModel vm)
+    {
+        try
+        {
+            return await SaveDocumentCoreAsync(vm);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            vm.StatusText = $"Error: {ex.Message}";
+            return false;
+        }
+    }
+
+    private async Task<bool> SaveDocumentCoreAsync(MarkdownPreviewViewModel vm)
+    {
         // Only re-save directly when LoadedFilePath is a real, reusable OS path. On Browser/Android
         // it may just be a display name with nothing to reopen (Path.IsPathRooted is false then).
         if (!string.IsNullOrEmpty(vm.LoadedFilePath) && Path.IsPathRooted(vm.LoadedFilePath))
         {
             vm.SaveToFile(vm.LoadedFilePath);
-            return;
+            return true;
         }
 
         // No file loaded yet — show Save As picker
         var topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel == null) return;
+        if (topLevel == null) return false;
 
         var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
@@ -1292,8 +1310,47 @@ public partial class MarkdownPreviewView : UserControl
             ]
         });
 
-        if (file != null)
-            await vm.SaveToFileAsync(file);
+        if (file == null) return false;
+        await vm.SaveToFileAsync(file);
+        return true;
+    }
+
+    // ── Close: asks only when there are unsaved changes ─────────────────────
+
+    private async void OnCloseFileClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MarkdownPreviewViewModel vm) return;
+
+        // The WYSIWYG page reports edits with a 400 ms debounce — let a last one arrive first.
+        if (vm.IsWysiwygMode) await Task.Delay(500);
+
+        if (vm.HasUnsavedChanges)
+            FlyoutBase.ShowAttachedFlyout(CloseFileBtn);
+        else
+            CloseDocument(vm);
+    }
+
+    private async void OnCloseFileSaveClick(object? sender, RoutedEventArgs e)
+    {
+        FlyoutBase.GetAttachedFlyout(CloseFileBtn)?.Hide();
+        if (DataContext is MarkdownPreviewViewModel vm && await SaveDocumentAsync(vm))
+            CloseDocument(vm);
+    }
+
+    private void OnCloseFileConfirmClick(object? sender, RoutedEventArgs e)
+    {
+        FlyoutBase.GetAttachedFlyout(CloseFileBtn)?.Hide();
+        if (DataContext is MarkdownPreviewViewModel vm)
+            CloseDocument(vm);
+    }
+
+    private void OnCloseFileCancelClick(object? sender, RoutedEventArgs e) =>
+        FlyoutBase.GetAttachedFlyout(CloseFileBtn)?.Hide();
+
+    private void CloseDocument(MarkdownPreviewViewModel vm)
+    {
+        if (vm.IsRenderedMode) SavePreviewOffsetIfAvailable();
+        vm.CloseFile();
     }
 
     private async void OnExportEpubClick(object? sender, RoutedEventArgs e)
