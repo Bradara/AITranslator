@@ -101,6 +101,15 @@ public partial class MarkdownViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isRegexSearch;
 
+    /// <summary>Shows the search and replace row. While it is hidden nothing is highlighted.</summary>
+    [ObservableProperty]
+    private bool _isSearchVisible;
+
+    /// <summary>Shows the input box. Hidden once its text is parsed (the grid shows the same text
+    /// in the Original column) and shown again when the file is closed.</summary>
+    [ObservableProperty]
+    private bool _isInputVisible = true;
+
     private List<int> _searchMatchIndices = [];
     private int _currentSearchMatchPos = -1;
     private Regex? _compiledSearchRegex;
@@ -114,6 +123,9 @@ public partial class MarkdownViewModel : ViewModelBase
     public string[] AvailableTranslationProviders { get; } = ["С ИИ", "DeepL", "DeepLX", "Azure", "Google"];
 
     public bool CanPauseSpeech => IsSpeaking && !IsSpeechPaused;
+
+    /// <summary>Parsing again would throw these translations away.</summary>
+    public bool HasTranslations => Paragraphs.Any(p => !string.IsNullOrEmpty(p.TranslatedText));
 
     public bool HasParagraphs => Paragraphs.Count > 0;
 
@@ -207,6 +219,14 @@ public partial class MarkdownViewModel : ViewModelBase
 
     partial void OnIsRegexSearchChanged(bool value) => PerformSearch();
 
+    partial void OnIsSearchVisibleChanged(bool value) => PerformSearch();
+
+    [RelayCommand]
+    private void CloseSearch() => IsSearchVisible = false;
+
+    // The go-to box doubles as the current row indicator.
+    partial void OnCurrentRowNumberChanged(int value) => GoToRowNumber = value;
+
     private void PerformSearch() => RecomputeSearchMatches(keepPosition: false);
 
     /// <summary>Re-scans Paragraphs for SearchText and refreshes highlight state.
@@ -222,7 +242,7 @@ public partial class MarkdownViewModel : ViewModelBase
             p.IsCurrentSearchMatch = false;
         }
 
-        var term = SearchText.Trim();
+        var term = IsSearchVisible ? SearchText.Trim() : "";
         if (term.Length == 0)
         {
             _searchMatchIndices = [];
@@ -498,6 +518,7 @@ public partial class MarkdownViewModel : ViewModelBase
 
         Paragraphs = [];
         InputText = "";
+        IsInputVisible = true;
         YamlFrontMatter = null;
         LoadedFilePath = null;
         _selectedIndices = [];
@@ -759,6 +780,7 @@ public partial class MarkdownViewModel : ViewModelBase
         if (key != "unsaved" && key != "current" && File.Exists(key))
             LoadedFilePath = key;
         Paragraphs = new ObservableCollection<MarkdownEntry>(paragraphs);
+        IsInputVisible = Paragraphs.Count == 0;
         OnPropertyChanged(nameof(HasParagraphs));
         var info = _cacheService.GetMarkdownCacheInfo(key);
         StatusText = $"Restored {paragraphs.Count} paragraphs from cache ({info?.TranslatedParagraphs}/{info?.TotalParagraphs} translated).";
@@ -825,6 +847,7 @@ public partial class MarkdownViewModel : ViewModelBase
         }
 
         Paragraphs = entries;
+        IsInputVisible = entries.Count == 0;
         RequestRestoreScroll();
         PerformSearch();
         StatusText = $"Parsed {parts.Count} paragraphs.";
