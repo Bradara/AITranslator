@@ -63,6 +63,21 @@ public partial class FlashcardsViewModel : ViewModelBase
 
     public DifficultyOption[] DifficultyOptions { get; } = DifficultyOption.Options;
 
+    // ── Category filter ──────────────────────────────────────────────────────
+
+    private bool _refreshingCategories;
+
+    [ObservableProperty]
+    private List<CategoryOption> _categoryOptions = [CategoryOption.All];
+
+    /// <summary>Null only for a moment, while the ComboBox switches to a rebuilt option list.</summary>
+    [ObservableProperty]
+    private CategoryOption? _selectedCategory = CategoryOption.All;
+
+    /// <summary>Categories in use, offered as suggestions while typing.</summary>
+    [ObservableProperty]
+    private List<string> _categoryNames = [];
+
     // RadioButton helpers – only setter with value==true changes the mode
     public bool IsFlipMode
     {
@@ -119,8 +134,8 @@ public partial class FlashcardsViewModel : ViewModelBase
     public bool IsCurrentRatingEasy    => CurrentCard?.Rating == CardRating.Easy;
     public bool IsCurrentRatingLearned => CurrentCard?.Rating == CardRating.Learned;
 
-    /// <summary>Number of cards excluded from the deck because they are marked Learned.</summary>
-    public int LearnedCount        => Cards.Count(c => c.Rating == CardRating.Learned);
+    /// <summary>Number of cards in the selected category that are marked Learned.</summary>
+    public int LearnedCount        => CardsInCategory.Count(c => c.Rating == CardRating.Learned);
     public int ActiveCount         => QuizDeck.Count;
 
     // ── Add-card fields ───────────────────────────────────────────────────────
@@ -134,8 +149,33 @@ public partial class FlashcardsViewModel : ViewModelBase
     [ObservableProperty]
     private string _newUsageText = "";
 
+    /// <summary>Stays filled after a card is added, so a series of cards goes into the same category.</summary>
     [ObservableProperty]
+    private string? _newCategory = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanEditCurrentCard))]
+    [NotifyPropertyChangedFor(nameof(CanFinishEdit))]
     private bool _isGeneratingAi;
+
+    // ── Edit state: the form above holds an existing card instead of a new one ──
+
+    /// <summary>The card loaded in the form, or null while the form is for a new card.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEditingCard))]
+    [NotifyPropertyChangedFor(nameof(CanEditCurrentCard))]
+    [NotifyPropertyChangedFor(nameof(CanFinishEdit))]
+    [NotifyPropertyChangedFor(nameof(EditingLabel))]
+    private FlashCard? _editedCard;
+
+    /// <summary>What was typed for a new card before the edit started; put back when it ends.</summary>
+    private (string Front, string Back, string Usage, string? Category) _draft;
+
+    public bool IsEditingCard => EditedCard != null;
+    public bool CanEditCurrentCard => HasCards && !IsEditingCard && !IsGeneratingAi;
+    public bool CanFinishEdit => IsEditingCard && !IsGeneratingAi;
+    public string EditingLabel =>
+        EditedCard == null ? "" : $"✏ Редактиране на „{EditedCard.FrontText.ReplaceLineEndings(" ")}“";
 
     /// <summary>Displays which AI model will be used for card generation (the chat provider model).</summary>
     public string AiModelLabel =>
@@ -201,6 +241,10 @@ public partial class FlashcardsViewModel : ViewModelBase
 
     public bool HasCards => QuizDeck.Count > 0;
 
+    public string EmptyDeckText => Cards.Count == 0
+        ? "Няма карти. Добавете карта с формата горе или импортирайте CSV."
+        : "Няма карти за избраното ниво и категория.";
+
     public string CardPositionText =>
         QuizDeck.Count == 0 ? "0 / 0" : $"{CurrentIndex + 1} / {QuizDeck.Count}";
 
@@ -261,20 +305,109 @@ public partial class FlashcardsViewModel : ViewModelBase
     {
         var cards = await _flashcardService.GetAllCardsAsync();
         Cards = new ObservableCollection<FlashCard>(cards);
+        RefreshCategories(_settingsService.Settings.FlashcardCategoryFilter);
         BuildQuizDeck();
         StatusText = $"Заредени {Cards.Count} карти.";
+    }
+
+    // ── Categories ────────────────────────────────────────────────────────────
+
+    private IEnumerable<FlashCard> CardsInCategory => (SelectedCategory ?? CategoryOption.All).Filter(Cards);
+
+    /// <summary>
+    /// Rebuilds the category lists after cards changed. Falls back to all categories when the
+    /// selected one is no longer used by any card. Does not touch the deck.
+    /// </summary>
+    private void RefreshCategories() => RefreshCategories(SelectedCategory?.Value);
+
+    private void RefreshCategories(string? selected)
+    {
+        var options = CategoryOption.Build(Cards);
+        var selection = CategoryOption.Find(options, selected);
+
+        _refreshingCategories = true;
+        try
+        {
+            CategoryNames = CardCategories.Names(Cards);
+            if (!options.SequenceEqual(CategoryOptions))
+                CategoryOptions = options;
+            SelectedCategory = selection; // the ComboBox may have cleared it with the old list
+        }
+        finally
+        {
+            _refreshingCategories = false;
+        }
+        SaveCategoryFilter();
+    }
+
+    partial void OnSelectedCategoryChanged(CategoryOption? value)
+    {
+        if (_refreshingCategories || value == null) return;
+        SaveCategoryFilter();
+        BuildQuizDeck();
+    }
+
+    private void SaveCategoryFilter()
+    {
+        if (_settingsService.Settings.FlashcardCategoryFilter == SelectedCategory?.Value) return;
+        _settingsService.Settings.FlashcardCategoryFilter = SelectedCategory?.Value;
+        _settingsService.Save();
     }
 
     // ── Quiz deck ─────────────────────────────────────────────────────────────
 
     private void BuildQuizDeck()
     {
-        var filtered = DifficultyFilter.Filter(Cards, SelectedDifficulty.Level);
+        var filtered = DifficultyFilter.Filter(CardsInCategory, SelectedDifficulty.Level);
         QuizDeck = [.. InterleaveByRating(filtered)];
         CurrentIndex = 0;
         OnPropertyChanged(nameof(LearnedCount));
         OnPropertyChanged(nameof(ActiveCount));
         RefreshCurrentCard();
+    }
+
+    /// <summary>
+    /// Brings the deck in line with changed cards without starting it over: the order and the current
+    /// card are kept, cards that no longer match the filters drop out, new matches go to the end.
+    /// </summary>
+    private void UpdateQuizDeck()
+    {
+        var current  = CurrentCard;
+        var matching = DifficultyFilter.Filter(CardsInCategory, SelectedDifficulty.Level).ToHashSet();
+        List<FlashCard> deck = [.. QuizDeck.Where(matching.Remove)];
+        deck.AddRange(InterleaveByRating([.. matching]));
+
+        int index = current == null ? -1 : deck.IndexOf(current);
+        int oldIndex = CurrentIndex;
+        QuizDeck = deck;
+        OnPropertyChanged(nameof(LearnedCount));
+        OnPropertyChanged(nameof(ActiveCount));
+
+        if (index >= 0)
+        {
+            CurrentIndex = index;
+            OnPropertyChanged(nameof(CardPositionText));
+            NotifyCardTextChanged();
+        }
+        else
+        {
+            CurrentIndex = Math.Clamp(oldIndex, 0, Math.Max(0, deck.Count - 1));
+            RefreshCurrentCard();
+        }
+    }
+
+    /// <summary>Shows edited texts without turning the card over or dropping a given answer.</summary>
+    private void NotifyCardTextChanged()
+    {
+        OnPropertyChanged(nameof(CurrentSideText));
+        OnPropertyChanged(nameof(QuizPromptText));
+        OnPropertyChanged(nameof(QuizCorrectAnswer));
+        OnPropertyChanged(nameof(IsCurrentRatingHard));
+        OnPropertyChanged(nameof(IsCurrentRatingNormal));
+        OnPropertyChanged(nameof(IsCurrentRatingEasy));
+        OnPropertyChanged(nameof(IsCurrentRatingLearned));
+        if (IsChoiceMode && !IsMcAnswerSubmitted)
+            BuildChoices();
     }
 
     /// <summary>
@@ -328,6 +461,8 @@ public partial class FlashcardsViewModel : ViewModelBase
         IsMcAnswerSubmitted = false;
 
         OnPropertyChanged(nameof(HasCards));
+        OnPropertyChanged(nameof(EmptyDeckText));
+        OnPropertyChanged(nameof(CanEditCurrentCard));
         OnPropertyChanged(nameof(CardPositionText));
         OnPropertyChanged(nameof(CurrentSideLabel));
         OnPropertyChanged(nameof(CurrentSideText));
@@ -454,18 +589,82 @@ public partial class FlashcardsViewModel : ViewModelBase
             FrontText = NewFrontText.Trim(),
             BackText  = NewBackText.Trim(),
             UsageText = NewUsageText.Trim(),
+            Category  = CardCategories.Normalize(NewCategory, Cards),
             CreatedAt = DateTime.UtcNow
         };
 
         var id = await _flashcardService.SaveCardAsync(card);
         card.Id = id;
         Cards.Add(card);
+        RefreshCategories();
         BuildQuizDeck();
 
         NewFrontText = "";
         NewBackText  = "";
         NewUsageText = "";
-        StatusText   = "Картата е добавена.";
+        NewCategory  = card.Category;
+        StatusText   = QuizDeck.Contains(card)
+            ? "Картата е добавена."
+            : "Картата е добавена, но не се вижда при избраните ниво и категория.";
+    }
+
+    // ── Edit card commands ────────────────────────────────────────────────────
+
+    /// <summary>Loads the current card into the form at the top.</summary>
+    [RelayCommand]
+    private void EditCurrentCard()
+    {
+        if (CurrentCard == null || !CanEditCurrentCard) return;
+
+        _draft       = (NewFrontText, NewBackText, NewUsageText, NewCategory);
+        EditedCard   = CurrentCard;
+        NewFrontText = CurrentCard.FrontText;
+        NewBackText  = CurrentCard.BackText;
+        NewUsageText = CurrentCard.UsageText;
+        NewCategory  = CurrentCard.Category;
+        StatusText   = "";
+    }
+
+    [RelayCommand]
+    private async Task SaveCardEdit()
+    {
+        if (EditedCard is not { } card || !CanFinishEdit) return;
+        if (string.IsNullOrWhiteSpace(NewFrontText))
+        {
+            StatusText = "Въведете поне Страна 1 (думата).";
+            return;
+        }
+
+        card.FrontText = NewFrontText.Trim();
+        card.BackText  = NewBackText.Trim();
+        card.UsageText = NewUsageText.Trim();
+        card.Category  = CardCategories.Normalize(NewCategory, Cards, except: card);
+        await _flashcardService.UpdateCardAsync(card);
+
+        EndCardEdit();
+        var filter = SelectedCategory;
+        RefreshCategories();
+        // The card stays on screen even if it left the selected category; the next pass drops it.
+        if (SelectedCategory != filter)
+            UpdateQuizDeck();
+        else
+            NotifyCardTextChanged();
+        StatusText = "Промените са запазени.";
+    }
+
+    [RelayCommand]
+    private void CancelCardEdit()
+    {
+        if (!CanFinishEdit) return;
+        EndCardEdit();
+        StatusText = "Редакцията е отказана.";
+    }
+
+    private void EndCardEdit()
+    {
+        EditedCard = null;
+        (NewFrontText, NewBackText, NewUsageText, NewCategory) = _draft;
+        _draft = ("", "", "", "");
     }
 
     [RelayCommand]
@@ -514,6 +713,7 @@ public partial class FlashcardsViewModel : ViewModelBase
             var imported = await _flashcardService.ImportFromCsvAsync(filePath);
             foreach (var card in imported)
                 Cards.Add(card);
+            RefreshCategories();
             BuildQuizDeck();
             StatusText = $"Импортирани {imported.Count} карти.";
         }
@@ -591,13 +791,19 @@ public partial class FlashcardsViewModel : ViewModelBase
         string correctText    = ReverseQuizDirection ? CurrentCard.FrontText : CurrentCard.BackText;
         string correctField(FlashCard c) => ReverseQuizDirection ? c.FrontText : c.BackText;
 
-        var distractors = QuizDeck
-            .Where(c => c.Id != CurrentCard.Id &&
-                        !string.IsNullOrWhiteSpace(correctField(c)) &&
-                        correctField(c) != correctText)
-            .OrderBy(_ => _rng.Next())
+        IEnumerable<string> wrongTexts(IEnumerable<FlashCard> cards) => cards
+            .Where(c => c.Id != CurrentCard.Id)
+            .Select(correctField)
+            .Where(t => !string.IsNullOrWhiteSpace(t) &&
+                        !string.Equals(t, correctText, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(_ => _rng.Next());
+
+        // Cards outside the deck fill up the choices when the filters leave only a few cards
+        var distractors = wrongTexts(QuizDeck)
+            .Concat(wrongTexts(Cards))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .Take(total - 1)
-            .Select(c => new ChoiceOption { Text = correctField(c), IsCorrectAnswer = false })
+            .Select(t => new ChoiceOption { Text = t, IsCorrectAnswer = false })
             .ToList();
 
         var correctOption = new ChoiceOption { Text = correctText, IsCorrectAnswer = true };
@@ -638,14 +844,17 @@ public partial class FlashcardsViewModel : ViewModelBase
     {
         await _flashcardService.DeleteCardAsync(card.Id);
         Cards.Remove(card);
+        if (ReferenceEquals(card, EditedCard)) EndCardEdit();
+        RefreshCategories();
         BuildQuizDeck();
         StatusText = "Картата е изтрита.";
     }
 
-    /// <summary>Called by the view after the edit window closes to rebuild the quiz deck.</summary>
+    /// <summary>Called by the view after the edit window closes to pick up its changes.</summary>
     public void RebuildAfterEdit()
     {
-        BuildQuizDeck();
+        RefreshCategories();
+        UpdateQuizDeck();
         StatusText = $"Карти: {Cards.Count}";
     }
 
@@ -840,8 +1049,50 @@ public partial class FlashcardsViewModel : ViewModelBase
     [RelayCommand]
     private void UseWord(WordListEntry entry)
     {
+        if (IsEditingCard)
+        {
+            StatusText = "Първо запазете или откажете редакцията на картата.";
+            return;
+        }
         NewFrontText = entry.Word;
         StatusText = $"'{entry.Word}' заредено в Страна 1. Натиснете 'Генерирай с AI' или попълнете ръчно.";
+    }
+
+    /// <summary>Starts an in-place edit of a word, e.g. to turn "went" into "go" before making a card.</summary>
+    public static void BeginWordEdit(WordListEntry entry)
+    {
+        entry.EditText  = entry.Word;
+        entry.IsEditing = true;
+    }
+
+    public static void CancelWordEdit(WordListEntry entry) => entry.IsEditing = false;
+
+    /// <summary>Saves an in-place edit. Returns false, leaving the edit open, if the word can't be used.</summary>
+    public async Task<bool> CommitWordEditAsync(WordListEntry entry)
+    {
+        if (!entry.IsEditing) return true;
+
+        var word = (entry.EditText ?? "").Trim();
+        if (word.Length == 0)
+        {
+            StatusText = "Думата не може да е празна.";
+            return false;
+        }
+        if (WordList.Any(w => !ReferenceEquals(w, entry) &&
+                              string.Equals(w.Word, word, StringComparison.OrdinalIgnoreCase)))
+        {
+            StatusText = $"'{word}' вече е в списъка.";
+            return false;
+        }
+
+        entry.IsEditing = false;
+        if (word == entry.Word) return true;
+
+        var old = entry.Word;
+        entry.Word = word;
+        await _flashcardService.UpdateWordEntryAsync(entry.Id, word);
+        StatusText = $"'{old}' е променена на '{word}'.";
+        return true;
     }
 
     [RelayCommand]

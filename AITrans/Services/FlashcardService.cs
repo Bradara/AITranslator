@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -48,50 +49,56 @@ public class FlashcardService
         return Task.CompletedTask;
     }
 
+    /// <summary>Assigns one category to several cards.</summary>
+    public Task SetCategoryAsync(IEnumerable<FlashCard> cards, string category)
+    {
+        var list = cards.ToList();
+        _cacheService.UpdateFlashCardsCategory(list.Select(c => c.Id), category);
+        foreach (var card in list)
+            card.Category = category;
+        return Task.CompletedTask;
+    }
+
     /// <summary>
-    /// Parses a semicolon-delimited CSV file with three columns:
-    /// front;back;usage
-    /// Quoted fields (RFC 4180) are supported.
+    /// Imports a semicolon-delimited CSV file with the columns front;back;usage;category
+    /// (the last ones may be missing). Quoted fields (RFC 4180) may span several lines.
     /// Skips the header row if the first cell equals "front" (case-insensitive).
+    /// The file is parsed completely before the first card is saved.
     /// </summary>
     public async Task<List<FlashCard>> ImportFromCsvAsync(string filePath)
     {
-        var lines = await File.ReadAllLinesAsync(filePath, Encoding.UTF8);
+        var records = CsvParser.Parse(await File.ReadAllTextAsync(filePath, Encoding.UTF8), ';');
+        var known = _cacheService.GetAllFlashCards();
         var result = new List<FlashCard>();
-        bool firstLine = true;
+        bool firstRecord = true;
 
-        foreach (var raw in lines)
+        foreach (var parts in records)
         {
-            var line = raw.Trim();
-            if (string.IsNullOrEmpty(line)) continue;
+            string Cell(int i) => i < parts.Length ? parts[i].Trim() : "";
 
-            var parts = SplitCsvLine(line, ';');
+            var front = Cell(0);
+            if (parts.Length == 1 && front.Length == 0) continue; // blank line
 
-            // Skip header row
-            if (firstLine)
+            if (firstRecord)
             {
-                firstLine = false;
-                if (parts.Length > 0 &&
-                    string.Equals(parts[0], "front", StringComparison.OrdinalIgnoreCase))
+                firstRecord = false;
+                if (string.Equals(front, "front", StringComparison.OrdinalIgnoreCase))
                     continue;
             }
-
-            var front = parts.Length > 0 ? parts[0].Trim() : "";
-            var back  = parts.Length > 1 ? parts[1].Trim() : "";
-            var usage = parts.Length > 2 ? parts[2].Trim() : "";
 
             if (string.IsNullOrEmpty(front)) continue;
 
             var card = new FlashCard
             {
                 FrontText = front,
-                BackText  = back,
-                UsageText = usage,
+                BackText  = Cell(1),
+                UsageText = Cell(2),
+                Category  = CardCategories.Normalize(Cell(3), known),
                 CreatedAt = DateTime.UtcNow
             };
 
-            var id = _cacheService.SaveFlashCard(card);
-            card.Id = id;
+            card.Id = _cacheService.SaveFlashCard(card);
+            known.Add(card);
             result.Add(card);
         }
 
@@ -133,6 +140,12 @@ public class FlashcardService
 
     public Task<int> SaveWordEntryAsync(WordListEntry entry) =>
         Task.FromResult(_cacheService.SaveWordListEntry(entry));
+
+    public Task UpdateWordEntryAsync(int id, string word)
+    {
+        _cacheService.UpdateWordListEntry(id, word);
+        return Task.CompletedTask;
+    }
 
     public Task DeleteWordEntryAsync(int id)
     {
@@ -182,7 +195,7 @@ public class FlashcardService
     public async Task ExportToCsvAsync(string filePath, IEnumerable<FlashCard> cards)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("front;back;usage");
+        sb.AppendLine("front;back;usage;category");
 
         foreach (var card in cards)
         {
@@ -190,7 +203,9 @@ public class FlashcardService
             sb.Append(';');
             sb.Append(QuoteCsvField(card.BackText, ';'));
             sb.Append(';');
-            sb.AppendLine(QuoteCsvField(card.UsageText, ';'));
+            sb.Append(QuoteCsvField(card.UsageText, ';'));
+            sb.Append(';');
+            sb.AppendLine(QuoteCsvField(card.Category, ';'));
         }
 
         await File.WriteAllTextAsync(filePath, sb.ToString(), Encoding.UTF8);
@@ -202,60 +217,5 @@ public class FlashcardService
         if (field.Contains(delimiter) || field.Contains('"') || field.Contains('\n') || field.Contains('\r'))
             return "\"" + field.Replace("\"", "\"\"") + "\"";
         return field;
-    }
-
-    /// <summary>
-    /// Simple RFC-4180-compatible CSV line splitter for a given delimiter.
-    /// </summary>
-    private static string[] SplitCsvLine(string line, char delimiter)
-    {
-        var fields = new List<string>();
-        var sb     = new StringBuilder();
-        bool inQuotes = false;
-
-        for (int i = 0; i < line.Length; i++)
-        {
-            char c = line[i];
-
-            if (inQuotes)
-            {
-                if (c == '"')
-                {
-                    // Escaped quote?
-                    if (i + 1 < line.Length && line[i + 1] == '"')
-                    {
-                        sb.Append('"');
-                        i++;
-                    }
-                    else
-                    {
-                        inQuotes = false;
-                    }
-                }
-                else
-                {
-                    sb.Append(c);
-                }
-            }
-            else
-            {
-                if (c == '"')
-                {
-                    inQuotes = true;
-                }
-                else if (c == delimiter)
-                {
-                    fields.Add(sb.ToString());
-                    sb.Clear();
-                }
-                else
-                {
-                    sb.Append(c);
-                }
-            }
-        }
-
-        fields.Add(sb.ToString());
-        return [.. fields];
     }
 }

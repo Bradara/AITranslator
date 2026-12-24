@@ -1,9 +1,12 @@
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AITrans.Models;
 using AITrans.ViewModels;
 
@@ -25,6 +28,56 @@ public partial class FlashcardsView : UserControl
             Vm.IsWordListVisible = true;
     }
 
+    // ── In-place editing in the word list ─────────────────────────────────────
+
+    private void OnWordDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        // A fast double click on one of the row's buttons is not an edit
+        if (e.Source is Visual source && source.FindAncestorOfType<Button>(includeSelf: true) != null) return;
+        if (sender is Panel row) BeginWordEdit(row);
+    }
+
+    private void OnEditWordClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Parent: Panel row }) BeginWordEdit(row);
+    }
+
+    private static void BeginWordEdit(Panel row)
+    {
+        if (row.DataContext is not WordListEntry { IsEditing: false } entry) return;
+        FlashcardsViewModel.BeginWordEdit(entry);
+
+        // The box has just become visible; it can take the focus after the next layout pass
+        var box = row.GetVisualDescendants().OfType<TextBox>().First();
+        Dispatcher.UIThread.Post(() =>
+        {
+            box.Focus();
+            box.SelectAll();
+        }, DispatcherPriority.Input);
+    }
+
+    private async void OnWordBoxKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (Vm == null || sender is not TextBox { DataContext: WordListEntry entry }) return;
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            await Vm.CommitWordEditAsync(entry); // stays open when the word can't be used
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            FlashcardsViewModel.CancelWordEdit(entry);
+        }
+    }
+
+    private async void OnWordBoxLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (Vm == null || sender is not TextBox { DataContext: WordListEntry entry }) return;
+        if (!await Vm.CommitWordEditAsync(entry))
+            FlashcardsViewModel.CancelWordEdit(entry);
+    }
+
     // ── Open "All cards" modal window ─────────────────────────────────────────
 
     private async void OnShowAllCardsClick(object? sender, RoutedEventArgs e)
@@ -39,7 +92,7 @@ public partial class FlashcardsView : UserControl
         }
         var window = new FlashCardEditWindow(Vm.FlashcardService, Vm.Cards);
         await window.ShowDialog(parent);
-        // Rebuild the quiz deck in case cards were deleted
+        // Cards may have been edited, deleted or moved to another category
         Vm.RebuildAfterEdit();
     }
 

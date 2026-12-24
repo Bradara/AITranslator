@@ -45,6 +45,15 @@ public partial class MemoryGameViewModel : ViewModelBase
 
     public DifficultyOption[] DifficultyOptions { get; } = DifficultyOption.Options;
 
+    private bool _refreshingCategories;
+
+    [ObservableProperty]
+    private List<CategoryOption> _categoryOptions = [CategoryOption.All];
+
+    /// <summary>Null only for a moment, while the ComboBox switches to a rebuilt option list.</summary>
+    [ObservableProperty]
+    private CategoryOption? _selectedCategory = CategoryOption.All;
+
     [ObservableProperty]
     private int _pairsTotal;
 
@@ -76,6 +85,14 @@ public partial class MemoryGameViewModel : ViewModelBase
             .Where(c => !string.IsNullOrWhiteSpace(c.FrontText) && !string.IsNullOrWhiteSpace(c.BackText))
             .ToList();
 
+        var options = CategoryOption.Build(_sourceCards);
+        var selection = CategoryOption.Find(options, SelectedCategory?.Value);
+        _refreshingCategories = true;
+        if (!options.SequenceEqual(CategoryOptions))
+            CategoryOptions = options;
+        SelectedCategory = selection; // the ComboBox may have cleared it with the old list
+        _refreshingCategories = false;
+
         StartNewGame();
     }
 
@@ -86,7 +103,8 @@ public partial class MemoryGameViewModel : ViewModelBase
     [RelayCommand]
     private void StartNewGame()
     {
-        var filtered = DifficultyFilter.Filter(_sourceCards, SelectedDifficulty.Level);
+        var filtered = DifficultyFilter.Filter(
+            (SelectedCategory ?? CategoryOption.All).Filter(_sourceCards), SelectedDifficulty.Level);
 
         if (filtered.Count == 0)
         {
@@ -98,6 +116,7 @@ public partial class MemoryGameViewModel : ViewModelBase
             IsBoardLocked = false;
             StatusText = SelectedDifficulty.Level switch
             {
+                _ when SelectedCategory?.Value != null => "Няма карти за избраните ниво и категория.",
                 DifficultyLevel.NewAndHard => "Няма нови или трудни карти. Опитайте друго ниво.",
                 DifficultyLevel.LearnedOnly => "Няма научени карти. Първо упражнявайте с флашкартите.",
                 _ => "Няма карти с попълнени Страна 1 и Страна 2. Добавете думи в панела с флашкарти."
@@ -133,6 +152,11 @@ public partial class MemoryGameViewModel : ViewModelBase
 
     partial void OnSelectedPairCountChanged(int value) => StartNewGame();
     partial void OnSelectedDifficultyChanged(DifficultyOption value) => StartNewGame();
+
+    partial void OnSelectedCategoryChanged(CategoryOption? value)
+    {
+        if (!_refreshingCategories && value != null) StartNewGame();
+    }
 
     [RelayCommand]
     private async Task FlipTile(MemoryTile tile)

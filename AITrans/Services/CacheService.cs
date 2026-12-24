@@ -119,6 +119,9 @@ public class CacheService
             migCmd.CommandText = "ALTER TABLE flashcards ADD COLUMN rating INTEGER NOT NULL DEFAULT 0";
             migCmd.ExecuteNonQuery();
         }
+
+        if (!ColumnExists(conn, "flashcards", "category"))
+            Execute(conn, "ALTER TABLE flashcards ADD COLUMN category TEXT NOT NULL DEFAULT ''");
     }
 
     private static bool ColumnExists(SqliteConnection conn, string table, string column)
@@ -459,7 +462,7 @@ public class CacheService
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT id, front_text, back_text, usage_text, correct_count, wrong_count, created_at, rating
+            SELECT id, front_text, back_text, usage_text, correct_count, wrong_count, created_at, rating, category
             FROM flashcards ORDER BY id
             """;
         using var r = cmd.ExecuteReader();
@@ -475,7 +478,8 @@ public class CacheService
                 CorrectCount = r.GetInt32(4),
                 WrongCount   = r.GetInt32(5),
                 CreatedAt    = DateTime.Parse(r.GetString(6)),
-                Rating       = (CardRating)r.GetInt32(7)
+                Rating       = (CardRating)r.GetInt32(7),
+                Category     = r.GetString(8)
             });
         }
         return list;
@@ -487,12 +491,13 @@ public class CacheService
         using var conn = Open();
         Execute(conn,
             """
-            INSERT INTO flashcards (front_text, back_text, usage_text, correct_count, wrong_count, created_at, rating)
-            VALUES (@ft, @bt, @ut, @cc, @wc, @ca, @rt)
+            INSERT INTO flashcards (front_text, back_text, usage_text, correct_count, wrong_count, created_at, rating, category)
+            VALUES (@ft, @bt, @ut, @cc, @wc, @ca, @rt, @cat)
             """,
             ("@ft", card.FrontText), ("@bt", card.BackText), ("@ut", card.UsageText),
             ("@cc", card.CorrectCount), ("@wc", card.WrongCount),
-            ("@ca", card.CreatedAt.ToString("o")), ("@rt", (int)card.Rating));
+            ("@ca", card.CreatedAt.ToString("o")), ("@rt", (int)card.Rating),
+            ("@cat", card.Category));
 
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT last_insert_rowid()";
@@ -520,11 +525,23 @@ public class CacheService
         Execute(conn,
             """
             UPDATE flashcards
-            SET front_text = @ft, back_text = @bt, usage_text = @ut, rating = @rt
+            SET front_text = @ft, back_text = @bt, usage_text = @ut, rating = @rt, category = @cat
             WHERE id = @id
             """,
             ("@ft", card.FrontText), ("@bt", card.BackText),
-            ("@ut", card.UsageText), ("@rt", (int)card.Rating), ("@id", card.Id));
+            ("@ut", card.UsageText), ("@rt", (int)card.Rating),
+            ("@cat", card.Category), ("@id", card.Id));
+    }
+
+    /// <summary>Assigns one category to several cards in a single transaction.</summary>
+    public void UpdateFlashCardsCategory(IEnumerable<int> ids, string category)
+    {
+        using var conn = Open();
+        using var tx = conn.BeginTransaction();
+        foreach (var id in ids)
+            Execute(conn, "UPDATE flashcards SET category = @cat WHERE id = @id",
+                ("@cat", category), ("@id", id));
+        tx.Commit();
     }
 
     public void UpdateFlashCardRating(int id, CardRating rating)
@@ -566,6 +583,12 @@ public class CacheService
             });
         }
         return list;
+    }
+
+    public void UpdateWordListEntry(int id, string word)
+    {
+        using var conn = Open();
+        Execute(conn, "UPDATE word_list SET word = @w WHERE id = @id", ("@w", word), ("@id", id));
     }
 
     public void DeleteWordListEntry(int id)

@@ -26,6 +26,10 @@ public partial class FlashCard : ObservableObject
     [ObservableProperty]
     private string _usageText = "";   // Side 3 – usage examples / thesaurus
 
+    /// <summary>Free-text category; empty = uncategorized.</summary>
+    [ObservableProperty]
+    private string _category = "";
+
     [ObservableProperty]
     private int _correctCount;
 

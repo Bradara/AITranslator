@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:AITrans.ViewModels"
              xmlns:models="using:AITrans.Models"
+             xmlns:views="using:AITrans.Views"
              mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="700"
              x:Class="AITrans.Views.FlashcardsView"
              x:DataType="vm:FlashcardsViewModel">
@@ -23,8 +24,11 @@
             BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
       <StackPanel Spacing="6">
 
-        <!-- Row 1: three text inputs -->
-        <Grid ColumnDefinitions="*,*,*">
+        <TextBlock Text="{Binding EditingLabel}" IsVisible="{Binding IsEditingCard}"
+                   FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+
+        <!-- Row 1: three text inputs + category -->
+        <Grid ColumnDefinitions="*,*,*,190">
           <TextBox Grid.Column="0" Watermark="Страна 1 – дума / израз"
                    Text="{Binding NewFrontText}" Margin="0,0,5,0"
                    AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" MaxHeight="120" />
@@ -32,12 +36,17 @@
                    Text="{Binding NewBackText}" Margin="0,0,5,0"
                    AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" MaxHeight="120" />
           <TextBox Grid.Column="2" Watermark="Страна 3 – употреба / тезаурус"
-                   Text="{Binding NewUsageText}"
+                   Text="{Binding NewUsageText}" Margin="0,0,5,0"
                    AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" MaxHeight="120" />
+          <views:CategoryBox Grid.Column="3" Watermark="Категория"
+                             Text="{Binding NewCategory, Mode=TwoWay}"
+                             ItemsSource="{Binding CategoryNames}"
+                             VerticalAlignment="Top"
+                             ToolTip.Tip="Избери от използваните или напиши нова (може да остане празно)" />
         </Grid>
 
         <!-- Row 2: action buttons -->
-        <StackPanel Orientation="Horizontal" Spacing="8">
+        <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
           <Button Content="✦ Генерирай с AI"
                   Command="{Binding GenerateWithAiCommand}"
                   IsEnabled="{Binding !IsGeneratingAi}"
@@ -46,17 +55,29 @@
                      VerticalAlignment="Center" FontSize="11" Opacity="0.55"
                      IsVisible="{Binding !IsGeneratingAi}" />
           <Button Content="+ Добави карта"
-                  Command="{Binding AddCardCommand}" />
+                  Command="{Binding AddCardCommand}"
+                  IsVisible="{Binding !IsEditingCard}" />
+          <Button Content="💾 Запази"
+                  Command="{Binding SaveCardEditCommand}"
+                  IsVisible="{Binding IsEditingCard}"
+                  IsEnabled="{Binding CanFinishEdit}"
+                  ToolTip.Tip="Запази промените в картата" />
+          <Button Content="Откажи"
+                  Command="{Binding CancelCardEditCommand}"
+                  IsVisible="{Binding IsEditingCard}"
+                  IsEnabled="{Binding CanFinishEdit}"
+                  ToolTip.Tip="Остави картата непроменена" />
           <Button x:Name="ImportCsvBtn"
                   Content="📥 Импорт CSV"
                   Click="OnImportCsvClick"
-                  ToolTip.Tip="Импортирай от CSV (разделител ;): front;back;usage" />
+                  ToolTip.Tip="Импортирай от CSV (разделител ;): front;back;usage;category — последните колони не са задължителни" />
           <Button x:Name="ExportCsvBtn"
                   Content="📤 Експорт CSV"
                   Click="OnExportCsvClick"
-                  ToolTip.Tip="Запази всички карти като CSV (разделител ;): front;back;usage" />
+                  ToolTip.Tip="Запази всички карти като CSV (разделител ;): front;back;usage;category" />
           <Button Content="📋 Всички карти"
                   Click="OnShowAllCardsClick"
+                  IsEnabled="{Binding !IsEditingCard}"
                   ToolTip.Tip="Отвори списъка с всички карти за преглед и редакция" />
           <ToggleButton IsChecked="{Binding IsWordListVisible}"
                         ToolTip.Tip="Покажи/скрий списъка с думи от Preview">
@@ -71,16 +92,25 @@
             </StackPanel>
           </ToggleButton>
           <Separator Width="1" Background="Gray" VerticalAlignment="Stretch" Margin="4,2" />
-          <TextBlock Text="Ниво:" VerticalAlignment="Center" />
-          <ComboBox ItemsSource="{Binding DifficultyOptions}"
-                    SelectedItem="{Binding SelectedDifficulty}"
-                    Width="170"
-                    ToolTip.Tip="Филтрира кои думи участват в заучаването според рейтинга им" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="Ниво:" VerticalAlignment="Center" />
+            <ComboBox ItemsSource="{Binding DifficultyOptions}"
+                      SelectedItem="{Binding SelectedDifficulty}"
+                      Width="170"
+                      ToolTip.Tip="Филтрира кои думи участват в заучаването според рейтинга им" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="Категория:" VerticalAlignment="Center" />
+            <ComboBox ItemsSource="{Binding CategoryOptions}"
+                      SelectedItem="{Binding SelectedCategory}"
+                      MinWidth="160" MaxWidth="240"
+                      ToolTip.Tip="Показва само картите от избраната категория" />
+          </StackPanel>
           <TextBlock Text="{Binding StatusText}"
                      VerticalAlignment="Center" Opacity="0.7" FontSize="12"
                      IsVisible="{Binding StatusText,
                          Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        </StackPanel>
+        </WrapPanel>
       </StackPanel>
     </Border>
 
@@ -111,7 +141,7 @@
               <DataTemplate x:DataType="models:WordListEntry">
                 <Border Padding="4,2" Margin="0,1" CornerRadius="4"
                         Background="{DynamicResource SystemControlBackgroundAltHighBrush}">
-                  <DockPanel>
+                  <DockPanel Background="Transparent" DoubleTapped="OnWordDoubleTapped">
                     <Button DockPanel.Dock="Right" Content="✕" FontSize="10" Padding="4,1"
                             Command="{Binding $parent[UserControl].((vm:FlashcardsViewModel)DataContext).RemoveWordCommand}"
                             CommandParameter="{Binding}"
@@ -121,8 +151,21 @@
                             Command="{Binding $parent[UserControl].((vm:FlashcardsViewModel)DataContext).UseWordCommand}"
                             CommandParameter="{Binding}"
                             ToolTip.Tip="Зареди думата в полето 'Страна 1' за добавяне като карта" />
-                    <TextBlock Text="{Binding Word}" VerticalAlignment="Center"
-                               FontSize="13" TextTrimming="CharacterEllipsis" />
+                    <Button DockPanel.Dock="Right" Content="✏" FontSize="10" Padding="6,1" Margin="0,0,4,0"
+                            Click="OnEditWordClick"
+                            IsEnabled="{Binding !IsEditing}"
+                            ToolTip.Tip="Редактирай думата (или двоен клик върху нея)" />
+                    <Panel>
+                      <TextBlock Text="{Binding Word}" VerticalAlignment="Center"
+                                 IsVisible="{Binding !IsEditing}"
+                                 FontSize="13" TextTrimming="CharacterEllipsis" />
+                      <TextBox Text="{Binding EditText}"
+                               IsVisible="{Binding IsEditing}"
+                               FontSize="13" Padding="4,1" MinHeight="0" Margin="0,0,8,0"
+                               KeyDown="OnWordBoxKeyDown"
+                               LostFocus="OnWordBoxLostFocus"
+                               ToolTip.Tip="Enter — запази, Esc — откажи" />
+                    </Panel>
                   </DockPanel>
                 </Border>
               </DataTemplate>
@@ -225,6 +268,16 @@
             </MultiBinding>
           </TextBlock.Text>
         </TextBlock>
+        <TextBlock Text="{Binding CurrentCard.Category, StringFormat='🏷 {0}', FallbackValue=''}"
+                   IsVisible="{Binding CurrentCard.Category, FallbackValue=False,
+                       Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                   VerticalAlignment="Center" FontSize="13" Opacity="0.55" />
+        <Button Content="✏ Редактирай"
+                Command="{Binding EditCurrentCardCommand}"
+                IsVisible="{Binding HasCards}"
+                IsEnabled="{Binding CanEditCurrentCard}"
+                FontSize="12" Padding="8,3"
+                ToolTip.Tip="Зареди картата във формата горе за редакция" />
       </StackPanel>
 
       <!-- Card + side-nav buttons -->
@@ -246,7 +299,7 @@
 
       <!-- Empty state -->
       <TextBlock IsVisible="{Binding !HasCards}"
-                 Text="Няма карти. Добавете карта с формата горе или импортирайте CSV."
+                 Text="{Binding EmptyDeckText}"
                  HorizontalAlignment="Center" VerticalAlignment="Center"
                  Opacity="0.5" FontSize="16" TextAlignment="Center" />
 

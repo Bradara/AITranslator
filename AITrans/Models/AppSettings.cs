@@ -132,6 +132,9 @@ public class AppSettings
     // Local speaking rate, -10 (slowest) .. 10 (fastest)
     public int LocalTtsRate { get; set; } = 0;
 
+    // Flashcards: category filter (null = all categories, "" = cards without a category)
+    public string? FlashcardCategoryFilter { get; set; }
+
     // Markdown preview session
     public string LastPreviewFilePath { get; set; } = "";
     public List<string> RecentPreviewFiles { get; set; } = [];

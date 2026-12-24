@@ -13,11 +13,15 @@
     <!-- ══ TOP: toolbar ══════════════════════════════════════════════════════ -->
     <Border DockPanel.Dock="Top" Padding="0,0,0,8" BorderThickness="0,0,0,1"
             BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
-      <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+      <WrapPanel Orientation="Horizontal" ItemSpacing="12" LineSpacing="6" VerticalAlignment="Center">
         <TextBlock Text="Ниво:" VerticalAlignment="Center" />
         <ComboBox ItemsSource="{Binding DifficultyOptions}"
                   SelectedItem="{Binding SelectedDifficulty}"
                   Width="170" />
+        <TextBlock Text="Категория:" VerticalAlignment="Center" />
+        <ComboBox ItemsSource="{Binding CategoryOptions}"
+                  SelectedItem="{Binding SelectedCategory}"
+                  MinWidth="150" MaxWidth="220" />
         <TextBlock Text="Брой двойки:" VerticalAlignment="Center" />
         <ComboBox ItemsSource="{Binding PairCountOptions}"
                   SelectedItem="{Binding SelectedPairCount}"
@@ -38,7 +42,7 @@
         <TextBlock Text="{Binding StatusText}"
                    VerticalAlignment="Center" Opacity="0.7" FontSize="12"
                    TextWrapping="Wrap" MaxWidth="360" />
-      </StackPanel>
+      </WrapPanel>
     </Border>
 
     <!-- ══ Empty state ══════════════════════════════════════════════════════ -->

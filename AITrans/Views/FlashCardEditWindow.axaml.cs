@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using AITrans.Models;
 using AITrans.Services;
+using AITrans.ViewModels;
 
 namespace AITrans.Views;
 
@@ -29,6 +30,9 @@ public partial class FlashCardEditWindow : Window
     private string _sortProperty = "";
     private bool   _sortAscending = true;
 
+    private CategoryOption _category = CategoryOption.All;
+    private bool _refreshingCategories;
+
     // Parameterless ctor required by Avalonia XAML compiler
     public FlashCardEditWindow()
     {
@@ -42,7 +46,54 @@ public partial class FlashCardEditWindow : Window
         _service = service;
         _cards   = cards;
         InitializeComponent();
+        RefreshCategories();
         ApplyView();
+    }
+
+    // ── Categories ────────────────────────────────────────────────────────────
+
+    /// <summary>Rebuilds the filter entries and suggestions; an unused category falls back to all cards.</summary>
+    private void RefreshCategories()
+    {
+        var options = CategoryOption.Build(_cards);
+        _category = CategoryOption.Find(options, _category.Value);
+
+        _refreshingCategories = true;
+        CategoryFilterBox.ItemsSource  = options;
+        CategoryFilterBox.SelectedItem = _category;
+        _refreshingCategories = false;
+
+        BulkCategoryBox.ItemsSource = CardCategories.Names(_cards);
+    }
+
+    private void OnCategoryFilterChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_refreshingCategories || CategoryFilterBox.SelectedItem is not CategoryOption option) return;
+        _category = option;
+        ApplyView();
+    }
+
+    private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        int count = CardsGrid.SelectedItems.Count;
+        BulkCategoryButton.IsEnabled = count > 0;
+        BulkStatus.Text = count == 0 ? "Избери редове с Ctrl/Shift + клик" : $"Избрани: {count}";
+    }
+
+    private async void OnSetCategoryClick(object? sender, RoutedEventArgs e)
+    {
+        CardsGrid.CommitEdit();
+        var selected = CardsGrid.SelectedItems.OfType<FlashCard>().ToList();
+        if (selected.Count == 0) return;
+
+        var category = CardCategories.Normalize(BulkCategoryBox.Text, _cards);
+        await _service.SetCategoryAsync(selected, category);
+
+        RefreshCategories();
+        ApplyView();
+        BulkStatus.Text = category.Length == 0
+            ? $"Без категория: {selected.Count} карти"
+            : $"„{category}“ → {selected.Count} карти";
     }
 
     // ── Search ────────────────────────────────────────────────────────────────
@@ -81,7 +132,7 @@ public partial class FlashCardEditWindow : Window
 
     private void ApplyView()
     {
-        IEnumerable<FlashCard> view = _cards;
+        IEnumerable<FlashCard> view = _category.Filter(_cards);
 
         // Filter
         if (!string.IsNullOrWhiteSpace(_search))
@@ -90,7 +141,8 @@ public partial class FlashCardEditWindow : Window
             view = view.Where(c =>
                 c.FrontText.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 c.BackText .Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                c.UsageText.Contains(term, StringComparison.OrdinalIgnoreCase));
+                c.UsageText.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                c.Category .Contains(term, StringComparison.OrdinalIgnoreCase));
         }
 
         // Sort
@@ -99,6 +151,7 @@ public partial class FlashCardEditWindow : Window
             nameof(FlashCard.FrontText)    => _sortAscending ? view.OrderBy(c => c.FrontText)    : view.OrderByDescending(c => c.FrontText),
             nameof(FlashCard.BackText)     => _sortAscending ? view.OrderBy(c => c.BackText)     : view.OrderByDescending(c => c.BackText),
             nameof(FlashCard.UsageText)    => _sortAscending ? view.OrderBy(c => c.UsageText)    : view.OrderByDescending(c => c.UsageText),
+            nameof(FlashCard.Category)     => _sortAscending ? view.OrderBy(c => c.Category)     : view.OrderByDescending(c => c.Category),
             nameof(FlashCard.CorrectCount) => _sortAscending ? view.OrderBy(c => c.CorrectCount) : view.OrderByDescending(c => c.CorrectCount),
             nameof(FlashCard.WrongCount)   => _sortAscending ? view.OrderBy(c => c.WrongCount)   : view.OrderByDescending(c => c.WrongCount),
             nameof(FlashCard.Rating)       => _sortAscending ? view.OrderBy(c => c.Rating)       : view.OrderByDescending(c => c.Rating),
@@ -135,8 +188,10 @@ public partial class FlashCardEditWindow : Window
         if (e.Row.DataContext is not FlashCard card) return;
 
         await Task.Yield();
+        card.Category = CardCategories.Normalize(card.Category, _cards, except: card);
         await _service.UpdateCardAsync(card);
 
+        RefreshCategories();
         // Refresh view to reflect any text changes in the filter
         ApplyView();
     }
@@ -150,6 +205,7 @@ public partial class FlashCardEditWindow : Window
 
         await _service.DeleteCardAsync(card.Id);
         _cards.Remove(card);
+        RefreshCategories();
         ApplyView();
     }
 
