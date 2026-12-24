@@ -208,6 +208,20 @@ public partial class MarkdownView : UserControl
             vm.CopyOriginalToTranslationCommand.Execute(null);
     }
 
+    // ── Single cells: shift one column against the other to line the rows up ─
+
+    private void OnInsertOriginalCellClick(object? sender, RoutedEventArgs e) =>
+        (DataContext as MarkdownViewModel)?.InsertCellAbove(original: true);
+
+    private void OnInsertTranslationCellClick(object? sender, RoutedEventArgs e) =>
+        (DataContext as MarkdownViewModel)?.InsertCellAbove(original: false);
+
+    private void OnDeleteOriginalCellClick(object? sender, RoutedEventArgs e) =>
+        (DataContext as MarkdownViewModel)?.DeleteSelectedCells(original: true);
+
+    private void OnDeleteTranslationCellClick(object? sender, RoutedEventArgs e) =>
+        (DataContext as MarkdownViewModel)?.DeleteSelectedCells(original: false);
+
     private void OnInsertRowBelowClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is MarkdownViewModel vm)

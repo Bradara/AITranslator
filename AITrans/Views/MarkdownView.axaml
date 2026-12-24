@@ -174,6 +174,11 @@
                       <MenuItem Header="📋 Копирай оригинал" Click="OnCopyOriginalClick" />
                       <MenuItem Header="➡ Копирай в превод" Click="OnCopyOriginalToTranslationClick" />
                       <Separator />
+                      <MenuItem Header="⬇ Вмъкни празна клетка отгоре" Click="OnInsertOriginalCellClick"
+                                ToolTip.Tip="Оригиналът от този ред надолу се мести с един ред надолу, другата колона не се променя" />
+                      <MenuItem Header="⬆ Изтрий клетката" Click="OnDeleteOriginalCellClick"
+                                ToolTip.Tip="Оригиналът под този ред се мести нагоре, другата колона не се променя" />
+                      <Separator />
                       <MenuItem Header="➕ Вмъкни ред отдолу" Click="OnInsertRowBelowClick" />
                       <MenuItem Header="🗑 Изтрий избраните редове" Click="OnDeleteSelectedClick" />
                     </ContextMenu>
@@ -197,6 +202,11 @@
                   <Border.ContextMenu>
                     <ContextMenu>
                       <MenuItem Header="📋 Копирай превод" Click="OnCopyTranslationClick" />
+                      <Separator />
+                      <MenuItem Header="⬇ Вмъкни празна клетка отгоре" Click="OnInsertTranslationCellClick"
+                                ToolTip.Tip="Преводът от този ред надолу се мести с един ред надолу, другата колона не се променя" />
+                      <MenuItem Header="⬆ Изтрий клетката" Click="OnDeleteTranslationCellClick"
+                                ToolTip.Tip="Преводът под този ред се мести нагоре, другата колона не се променя" />
                       <Separator />
                       <MenuItem Header="➕ Вмъкни ред отдолу" Click="OnInsertRowBelowClick" />
                       <MenuItem Header="🗑 Изтрий избраните редове" Click="OnDeleteSelectedClick" />

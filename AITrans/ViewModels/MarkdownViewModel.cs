@@ -230,6 +230,88 @@ public partial class MarkdownViewModel : TranslationGridViewModel
         StatusText = $"Copied original to translation in {indices.Count} row(s).";
     }
 
+    /// <summary>Puts an empty cell in one column at the first selected row and moves the rest of that
+    /// column one row down. The other column stays, so misaligned rows can be lined up.</summary>
+    public void InsertCellAbove(bool original)
+    {
+        if (GetRowsForCellEdit() is not { } rows) return;
+
+        var last = Paragraphs[^1];
+        if (!string.IsNullOrEmpty(original ? last.OriginalText : last.TranslatedText))
+            Paragraphs.Add(new MarkdownEntry { Index = Paragraphs.Count + 1 });
+
+        for (int i = Paragraphs.Count - 1; i > rows[0]; i--)
+            MoveCell(original, Paragraphs[i - 1], Paragraphs[i]);
+        MoveCell(original, new MarkdownEntry(), Paragraphs[rows[0]]);
+
+        RecomputeSearchMatches(keepPosition: true);
+        StatusText = $"Вмъкната е празна клетка на ред {rows[0] + 1}.";
+    }
+
+    /// <summary>Removes the selected rows' cells from one column and moves the rest of that column up.</summary>
+    public void DeleteSelectedCells(bool original)
+    {
+        if (GetRowsForCellEdit() is not { } rows) return;
+
+        var warning = "";
+        if (original)
+        {
+            // Take the text out of InputText while the rows still line up with it.
+            foreach (var i in rows)
+                Paragraphs[i].OriginalText = "";
+            warning = ApplyOriginalEdits();
+        }
+
+        var removed = rows.ToHashSet();
+        var target = rows[0];
+        for (int i = rows[0]; i < Paragraphs.Count; i++)
+        {
+            if (!removed.Contains(i))
+                MoveCell(original, Paragraphs[i], Paragraphs[target++]);
+        }
+        for (; target < Paragraphs.Count; target++)
+            MoveCell(original, new MarkdownEntry(), Paragraphs[target]);
+
+        // Rows at the end that this left empty in both columns.
+        for (int n = 0; n < rows.Count && Paragraphs.Count > 0; n++)
+        {
+            if (Paragraphs[^1].OriginalText.Length > 0 || !string.IsNullOrEmpty(Paragraphs[^1].TranslatedText)) break;
+            Paragraphs.RemoveAt(Paragraphs.Count - 1);
+        }
+        OnPropertyChanged(nameof(HasParagraphs));
+        OnPropertyChanged(nameof(CanCloseFile));
+
+        RecomputeSearchMatches(keepPosition: true);
+        StatusText = (rows.Count == 1
+            ? $"Изтрита е клетката на ред {rows[0] + 1}."
+            : $"Изтрити са {rows.Count} клетки.") + warning;
+    }
+
+    /// <summary>The selected row indices in order, or null (with the reason in the status bar).</summary>
+    private List<int>? GetRowsForCellEdit()
+    {
+        if (IsTranslating)
+        {
+            StatusText = "Изчакайте или прекратете превода, преди да местите клетки.";
+            return null;
+        }
+        var rows = _selectedIndices.Distinct().Where(i => i >= 0 && i < Paragraphs.Count).Order().ToList();
+        if (rows.Count > 0) return rows;
+        StatusText = "No rows selected.";
+        return null;
+    }
+
+    private static void MoveCell(bool original, MarkdownEntry from, MarkdownEntry to)
+    {
+        if (!original)
+        {
+            to.TranslatedText = from.TranslatedText;
+            return;
+        }
+        to.OriginalText = from.OriginalText;
+        to.OriginalInInput = from.OriginalInInput; // stays with its text, so pending edits still find it
+    }
+
     /// <summary>Inserts a new empty row right below the last selected row (or at the end,
     /// if nothing is selected/there are no rows yet).</summary>
     [RelayCommand]
