@@ -24,6 +24,8 @@
       <Button Content="▶ From Here" Command="{Binding TranslateFromSelectedCommand}" ToolTip.Tip="Translate from selected row to end" />
       <Button Content="⏹ Cancel" Command="{Binding CancelTranslationCommand}" IsVisible="{Binding IsTranslating}" />
       <Button x:Name="SaveFileBtn" Content="💾 Save" Click="OnSaveFileClick" />
+      <Button x:Name="LoadTranslationBtn" Content="📂 Load Translation" Click="OnLoadTranslationClick"
+              ToolTip.Tip="Зареди записан превод в дясната колона, срещу вече отворения оригинал" />
       <Separator Width="1" Background="Gray" VerticalAlignment="Stretch" Margin="4,0" />
       <Button Content="🗄 Cache" Command="{Binding SaveCacheCommand}" ToolTip.Tip="Save current translation session to database" />
       <Button Content="♫ Restore" x:Name="RestoreBtn" Click="OnRestoreCacheClick" IsEnabled="{Binding HasCache}" ToolTip.Tip="Izberi kesh sesiq za vръщане" />

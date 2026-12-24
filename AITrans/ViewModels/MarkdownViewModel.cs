@@ -474,6 +474,85 @@ public partial class MarkdownViewModel : ViewModelBase
         StatusText = $"Loaded {Paragraphs.Count} paragraphs from {fileName}";
     }
 
+    /// <summary>Loads a previously saved translation into the Translation column, next to the
+    /// original that is already loaded. The original, its path and YAML front matter stay as they are.</summary>
+    public async Task LoadTranslationAsync(IStorageFile file)
+    {
+        try
+        {
+            LoadTranslationCore(await file.ReadAllTextAsync(), file.Name);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            StatusText = $"Error: {ex.Message}";
+        }
+    }
+
+    /// <summary>False (with an explanation in the status bar) when a translation can't be loaded right now.</summary>
+    public bool CanLoadTranslation()
+    {
+        if (IsTranslating)
+        {
+            StatusText = "Изчакайте или прекратете текущия превод, преди да заредите друг.";
+            return false;
+        }
+        if (Paragraphs.Count == 0) ParseParagraphs(); // pasted text that hasn't been parsed yet
+        if (Paragraphs.Count > 0) return true;
+        StatusText = "Първо заредете оригинала с Open MD, после превода към него.";
+        return false;
+    }
+
+    private void LoadTranslationCore(string content, string fileName)
+    {
+        if (!CanLoadTranslation()) return;
+
+        // As saved first: the clean-up for originals would drop very short translations ("Да") and
+        // shift every row after them. Files that were not saved from here may still have the rulers and
+        // page numbers the original has lost, so the second candidate drops those, but never a word.
+        var (_, body) = ExtractFrontMatter(content.TrimStart('\uFEFF'));
+        var allParts = SplitParagraphs(body, clean: false);
+        var wordParts = allParts
+            .Where(p => p.Any(char.IsLetter) || (p.Length >= 3 && !Regex.IsMatch(p, @"^[-*_|=\s]+$")))
+            .ToList();
+        var (rows, parts) = TranslationMatcher.MatchParagraphs(
+            [.. Paragraphs.Select(p => p.OriginalText)],
+            [allParts, wordParts]);
+        if (parts.Count == 0)
+        {
+            StatusText = $"В {fileName} няма текст.";
+            return;
+        }
+
+        var originalCount = Paragraphs.Count;
+        foreach (var p in Paragraphs)
+            p.TranslatedText = "";
+
+        var untranslated = 0;
+        var matched = Math.Min(rows.Count, parts.Count);
+        for (int i = 0; i < matched; i++)
+        {
+            var row = Paragraphs[rows[i]];
+            // Code blocks and bare links are the same in both languages, so they are not "untranslated".
+            if (TranslationMatcher.SameText(parts[i], row.OriginalText)
+                && !IsFencedCodeBlock(row.OriginalText) && !MarkdownLinkProtector.IsLinkOnly(row.OriginalText))
+                untranslated++;
+            else
+                row.TranslatedText = parts[i];
+        }
+
+        // Keep surplus paragraphs visible in rows of their own, so saving again doesn't lose them.
+        for (int i = matched; i < parts.Count; i++)
+            Paragraphs.Add(new MarkdownEntry { Index = Paragraphs.Count + 1, TranslatedText = parts[i] });
+
+        RecomputeSearchMatches(keepPosition: true);
+
+        var status = $"Зареден превод от {fileName}: {matched} параграфа.";
+        if (untranslated > 0) status += $" {untranslated} съвпадат с оригинала и са оставени празни.";
+        if (rows.Count != parts.Count)
+            status += $" ⚠ Броят се различава (оригинал: {originalCount}, превод: {parts.Count}), редовете може да са разместени.";
+        StatusText = status;
+    }
+
     public void SaveTranslation(string path)
     {
         File.WriteAllText(path, WithFrontMatter(GetCombinedTranslation()));
@@ -699,6 +778,25 @@ public partial class MarkdownViewModel : ViewModelBase
     {
         if (string.IsNullOrWhiteSpace(InputText)) return;
 
+        var parts = SplitParagraphs(InputText, clean: true);
+
+        var entries = new ObservableCollection<MarkdownEntry>();
+        for (int i = 0; i < parts.Count; i++)
+        {
+            entries.Add(new MarkdownEntry { Index = i + 1, OriginalText = parts[i] });
+        }
+
+        Paragraphs = entries;
+        RequestRestoreScroll();
+        PerformSearch();
+        StatusText = $"Parsed {parts.Count} paragraphs.";
+        OnPropertyChanged(nameof(HasParagraphs));
+    }
+
+    /// <summary>Splits markdown into paragraphs. With <paramref name="clean"/>, very short and
+    /// decoration-only lines and paragraphs are dropped; without it only empty paragraphs are.</summary>
+    private static List<string> SplitParagraphs(string text, bool clean)
+    {
         // Split on double newlines (blank lines) to get paragraphs.
         // Also filter short/decoration lines *within* each paragraph to avoid Avalonia
         // TextWrapping crash: "Cannot split: requested length N consumes entire run"
@@ -715,7 +813,7 @@ public partial class MarkdownViewModel : ViewModelBase
         // Fenced code blocks (```...```) are kept verbatim as a single paragraph — blank lines,
         // indentation and short lines like "}" inside them are part of the code.
         var parts = new List<string>();
-        foreach (var (segment, isCode) in SplitFencedCodeBlocks(InputText.Replace("\r\n", "\n")))
+        foreach (var (segment, isCode) in SplitFencedCodeBlocks(text.Replace("\r\n", "\n")))
         {
             if (isCode)
             {
@@ -723,24 +821,19 @@ public partial class MarkdownViewModel : ViewModelBase
                 continue;
             }
 
-            parts.AddRange(segment
-                .Split(["\n\n"], StringSplitOptions.RemoveEmptyEntries)
+            var paragraphs = segment.Split(["\n\n"], StringSplitOptions.RemoveEmptyEntries);
+            if (!clean)
+            {
+                parts.AddRange(paragraphs.Select(p => p.Trim()).Where(p => p.Length > 0));
+                continue;
+            }
+
+            parts.AddRange(paragraphs
                 .Select(p => CleanParagraph(p))
                 .Where(p => p.Length >= 3)
                 .Where(p => !System.Text.RegularExpressions.Regex.IsMatch(p, @"^[-*_|=\\s]+$")));
         }
-
-        var entries = new ObservableCollection<MarkdownEntry>();
-        for (int i = 0; i < parts.Count; i++)
-        {
-            entries.Add(new MarkdownEntry { Index = i + 1, OriginalText = parts[i] });
-        }
-
-        Paragraphs = entries;
-        RequestRestoreScroll();
-        PerformSearch();
-        StatusText = $"Parsed {parts.Count} paragraphs.";
-        OnPropertyChanged(nameof(HasParagraphs));
+        return parts;
     }
 
     /// <summary>Splits text into alternating prose and fenced code block segments. A code block

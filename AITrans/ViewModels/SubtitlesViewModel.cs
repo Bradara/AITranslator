@@ -281,6 +281,74 @@ public partial class SubtitlesViewModel : ViewModelBase
         ScrollToRow = GetRestoreRowIndex();
     }
 
+    /// <summary>Loads a previously saved translation into the Translation column, next to the
+    /// original that is already loaded. The original and its file path stay as they are.</summary>
+    public async Task LoadTranslationAsync(IStorageFile file)
+    {
+        try
+        {
+            var content = await file.ReadAllTextAsync();
+            LoadTranslationCore(Parse(content, file.Name), file.Name);
+        }
+        catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException
+                                       or System.IO.IOException or UnauthorizedAccessException)
+        {
+            StatusText = $"Error: {ex.Message}";
+        }
+    }
+
+    /// <summary>False (with an explanation in the status bar) when a translation can't be loaded right now.</summary>
+    public bool CanLoadTranslation()
+    {
+        if (IsTranslating)
+            StatusText = "Изчакайте или прекратете текущия превод, преди да заредите друг.";
+        else if (Entries.Count == 0)
+            StatusText = "Първо заредете оригинала с Open, после превода към него.";
+        else
+            return true;
+        return false;
+    }
+
+    private void LoadTranslationCore(List<SrtEntry> saved, string fileName)
+    {
+        if (!CanLoadTranslation()) return;
+        if (saved.Count == 0)
+        {
+            StatusText = $"В {fileName} няма разпознати редове.";
+            return;
+        }
+        if (saved[0].IsMapText != IsMapTextsMode)
+        {
+            StatusText = $"{fileName} е в друг формат от заредения оригинал.";
+            return;
+        }
+
+        var texts = TranslationMatcher.MatchEntries([.. Entries], saved);
+        var matched = texts.Count(t => t != null);
+        if (matched == 0)
+        {
+            StatusText = $"Нито един ред от {fileName} не съответства на оригинала. Преводът не е променен.";
+            return;
+        }
+
+        var untranslated = 0;
+        for (int i = 0; i < Entries.Count; i++)
+        {
+            var text = texts[i] ?? "";
+            if (text.Length > 0 && TranslationMatcher.SameText(text, Entries[i].OriginalText))
+            {
+                text = "";
+                untranslated++;
+            }
+            Entries[i].TranslatedText = text;
+        }
+
+        var status = $"Зареден превод от {fileName}: {matched} от {Entries.Count} реда съпоставени.";
+        if (untranslated > 0) status += $" {untranslated} съвпадат с оригинала и са оставени празни.";
+        if (saved.Count > matched) status += $" {saved.Count - matched} реда от файла нямат съответствие и са пропуснати.";
+        StatusText = status;
+    }
+
     public void SaveFile(string path)
     {
         System.IO.File.WriteAllText(path, BuildSaveContent(), new UTF8Encoding(false));

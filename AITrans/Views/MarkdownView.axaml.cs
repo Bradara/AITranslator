@@ -363,6 +363,26 @@ public partial class MarkdownView : UserControl
         await vm.ImportEbookAsync(sourcePath, outputRoot);
     }
 
+    private async void OnLoadTranslationClick(object? sender, RoutedEventArgs e)
+    {
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel == null) return;
+        if (DataContext is not MarkdownViewModel vm || !vm.CanLoadTranslation()) return;
+
+        var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Load Translation",
+            AllowMultiple = false,
+            FileTypeFilter = [
+                new FilePickerFileType("Markdown") { Patterns = ["*.md", "*.markdown"] },
+                new FilePickerFileType("All Files") { Patterns = ["*"] }
+            ]
+        });
+
+        if (files.Count > 0)
+            await vm.LoadTranslationAsync(files[0]);
+    }
+
     private async void OnSaveFileClick(object? sender, RoutedEventArgs e)
     {
         var topLevel = TopLevel.GetTopLevel(this);

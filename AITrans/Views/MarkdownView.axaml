@@ -101,6 +101,8 @@
           <Separator Width="1" Background="Gray" VerticalAlignment="Stretch" Margin="4,0" />
           <Button x:Name="SaveTranslationBtn" Content="💾 Save Translation" Click="OnSaveFileClick"
                   Padding="8,4" ToolTip.Tip="Save the combined translation to a file" />
+          <Button x:Name="LoadTranslationBtn" Content="📂 Load Translation" Click="OnLoadTranslationClick"
+                  Padding="8,4" ToolTip.Tip="Зареди записан превод в дясната колона, срещу вече отворения оригинал" />
         </StackPanel>
         <TextBox Text="{Binding InputText}" AcceptsReturn="True" TextWrapping="Wrap"
                  Watermark="Paste markdown text here, then click Parse Paragraphs..." Height="120" />

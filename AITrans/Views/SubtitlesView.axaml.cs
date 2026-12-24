@@ -237,6 +237,27 @@ public partial class SubtitlesView : UserControl
         }
     }
 
+    private async void OnLoadTranslationClick(object? sender, RoutedEventArgs e)
+    {
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel == null) return;
+        if (DataContext is not SubtitlesViewModel vm || !vm.CanLoadTranslation()) return;
+
+        var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Load Translation",
+            AllowMultiple = false,
+            FileTypeFilter = [
+                vm.IsMapTextsMode
+                    ? new FilePickerFileType("Heroes 3 map texts (homm-hub.com)") { Patterns = ["*.json"] }
+                    : new FilePickerFileType("SRT Subtitles") { Patterns = ["*.srt"] }
+            ]
+        });
+
+        if (files.Count > 0)
+            await vm.LoadTranslationAsync(files[0]);
+    }
+
     private async void OnSaveFileClick(object? sender, RoutedEventArgs e)
     {
         var topLevel = TopLevel.GetTopLevel(this);
