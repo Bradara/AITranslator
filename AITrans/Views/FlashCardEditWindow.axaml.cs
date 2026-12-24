@@ -180,12 +180,28 @@ public partial class FlashCardEditWindow : Window
         }
     }
 
-    // ── Cell edit committed ───────────────────────────────────────────────────
+    // ── Cell edit ─────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// The card as it was before the current cell edit. The editors write to the card on every
+    /// keystroke, so cancelling has to put the old values back.
+    /// </summary>
+    private (string Front, string Back, string Usage, string Category, CardRating Rating) _beforeEdit;
+
+    private void OnBeginningEdit(object? sender, DataGridBeginningEditEventArgs e)
+    {
+        if (e.Row.DataContext is FlashCard card)
+            _beforeEdit = (card.FrontText, card.BackText, card.UsageText, card.Category, card.Rating);
+    }
 
     private async void OnCellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
     {
-        if (e.EditAction != DataGridEditAction.Commit) return;
         if (e.Row.DataContext is not FlashCard card) return;
+        if (e.EditAction != DataGridEditAction.Commit)
+        {
+            (card.FrontText, card.BackText, card.UsageText, card.Category, card.Rating) = _beforeEdit;
+            return;
+        }
 
         await Task.Yield();
         card.Category = CardCategories.Normalize(card.Category, _cards, except: card);

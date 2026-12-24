@@ -59,6 +59,7 @@
               SelectionMode="Extended"
               SelectionChanged="OnSelectionChanged"
               Sorting="OnColumnSorting"
+              BeginningEdit="OnBeginningEdit"
               CellEditEnding="OnCellEditEnding">
       <DataGrid.Columns>
         <!-- Страна 1 -->
