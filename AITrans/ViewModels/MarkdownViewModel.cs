@@ -629,16 +629,44 @@ public partial class MarkdownViewModel : ViewModelBase
 
     public void SaveOriginal(string path)
     {
+        var warning = ApplyOriginalEdits();
         File.WriteAllText(path, WithFrontMatter(GetOriginalText()), System.Text.Encoding.UTF8);
         LoadedFilePath = path;
-        StatusText = $"Original saved to {Path.GetFileName(path)}";
+        StatusText = $"Original saved to {Path.GetFileName(path)}.{warning}";
     }
 
     public async Task SaveOriginalAsync(IStorageFile file)
     {
+        var warning = ApplyOriginalEdits();
         await file.WriteAllTextAsync(WithFrontMatter(GetOriginalText()));
         LoadedFilePath = file.GetDisplayPath();
-        StatusText = $"Original saved to {file.Name}";
+        StatusText = $"Original saved to {file.Name}.{warning}";
+    }
+
+    /// <summary>Carries edits made in the Original column over to InputText, which is what gets saved,
+    /// cached and parsed. Returns a warning when an edit could not be placed, "" otherwise.</summary>
+    private string ApplyOriginalEdits()
+    {
+        static string Lf(string s) => s.Replace("\r\n", "\n");
+
+        if (string.IsNullOrWhiteSpace(InputText)
+            || Paragraphs.All(p => Lf(p.OriginalText) == p.OriginalInInput)) return "";
+
+        var input = Lf(InputText);
+        var merged = ParagraphEditMerger.Merge(input, SplitChunks(input),
+            [.. Paragraphs.Select(p => (p.OriginalInInput, Lf(p.OriginalText)))], out var missed);
+        InputText = InputText.Contains("\r\n") ? merged.Replace("\n", "\r\n") : merged;
+        foreach (var p in Paragraphs)
+            p.OriginalInInput = Lf(p.OriginalText);
+
+        return missed == 0 ? "" :
+            $" ⚠ {missed} поправки в колоната Original не са пренесени, защото същият текст е променен и в полето за въвеждане.";
+    }
+
+    // The input box may be out of date with the grid while it is hidden.
+    partial void OnIsInputVisibleChanged(bool value)
+    {
+        if (value) ApplyOriginalEdits();
     }
 
     private string GetOriginalText()
@@ -753,6 +781,7 @@ public partial class MarkdownViewModel : ViewModelBase
     private void SaveCache()
     {
         if (Paragraphs.Count == 0) { StatusText = "Nothing to cache."; return; }
+        ApplyOriginalEdits();
         var sessionKey = LoadedFilePath ?? "unsaved";
         _cacheService.SaveMarkdownSession(sessionKey, InputText, SelectedLanguage, Paragraphs);
         PersistSessionState();
@@ -777,6 +806,10 @@ public partial class MarkdownViewModel : ViewModelBase
 
         var (inputText, paragraphs) = result.Value;
         InputText = inputText;
+        // Older sessions may hold grid edits that never reached the input text; compare with what it has.
+        var inInput = SplitParagraphs(inputText, clean: true);
+        for (int i = 0; i < paragraphs.Count; i++)
+            paragraphs[i].OriginalInInput = inInput.Count == paragraphs.Count ? inInput[i] : paragraphs[i].OriginalText;
         if (key != "unsaved" && key != "current" && File.Exists(key))
             LoadedFilePath = key;
         Paragraphs = new ObservableCollection<MarkdownEntry>(paragraphs);
@@ -831,9 +864,19 @@ public partial class MarkdownViewModel : ViewModelBase
         InputText = Paragraphs.Count == 0
             ? ""
             : string.Join("\n\n", Paragraphs.Select(p => p.OriginalText));
+        foreach (var p in Paragraphs)
+            p.OriginalInInput = p.OriginalText.Replace("\r\n", "\n");
     }
 
+    /// <summary>Splits the input text again, keeping edits made in the Original column.</summary>
     [RelayCommand]
+    private void ParseInput()
+    {
+        var warning = ApplyOriginalEdits();
+        ParseParagraphs();
+        StatusText += warning;
+    }
+
     private void ParseParagraphs()
     {
         if (string.IsNullOrWhiteSpace(InputText)) return;
@@ -843,7 +886,7 @@ public partial class MarkdownViewModel : ViewModelBase
         var entries = new ObservableCollection<MarkdownEntry>();
         for (int i = 0; i < parts.Count; i++)
         {
-            entries.Add(new MarkdownEntry { Index = i + 1, OriginalText = parts[i] });
+            entries.Add(new MarkdownEntry { Index = i + 1, OriginalText = parts[i], OriginalInInput = parts[i] });
         }
 
         Paragraphs = entries;
@@ -856,7 +899,12 @@ public partial class MarkdownViewModel : ViewModelBase
 
     /// <summary>Splits markdown into paragraphs. With <paramref name="clean"/>, very short and
     /// decoration-only lines and paragraphs are dropped; without it only empty paragraphs are.</summary>
-    private static List<string> SplitParagraphs(string text, bool clean)
+    private static List<string> SplitParagraphs(string text, bool clean) =>
+        SplitChunks(text).Select(c => clean ? c.Clean : c.Raw).Where(p => p.Length > 0).ToList();
+
+    /// <summary>All non-empty pieces of the text in order: the exact source of each and the paragraph
+    /// made of it, or "" when it is dropped.</summary>
+    private static List<(string Raw, string Clean)> SplitChunks(string text)
     {
         // Split on double newlines (blank lines) to get paragraphs.
         // Also filter short/decoration lines *within* each paragraph to avoid Avalonia
@@ -868,33 +916,28 @@ public partial class MarkdownViewModel : ViewModelBase
                 .Where(l => l.Length >= 3)
                 .Where(l => !System.Text.RegularExpressions.Regex.IsMatch(l, @"^[-*_|=\\s]+$"))
                 .ToList();
-            return string.Join("\n", lines).Trim();
+            var result = string.Join("\n", lines).Trim();
+            return result.Length >= 3 && !Regex.IsMatch(result, @"^[-*_|=\\s]+$") ? result : "";
         }
 
         // Fenced code blocks (```...```) are kept verbatim as a single paragraph — blank lines,
         // indentation and short lines like "}" inside them are part of the code.
-        var parts = new List<string>();
+        var chunks = new List<(string, string)>();
         foreach (var (segment, isCode) in SplitFencedCodeBlocks(text.Replace("\r\n", "\n")))
         {
             if (isCode)
             {
-                parts.Add(segment);
+                chunks.Add((segment, segment));
                 continue;
             }
 
-            var paragraphs = segment.Split(["\n\n"], StringSplitOptions.RemoveEmptyEntries);
-            if (!clean)
-            {
-                parts.AddRange(paragraphs.Select(p => p.Trim()).Where(p => p.Length > 0));
-                continue;
-            }
-
-            parts.AddRange(paragraphs
-                .Select(p => CleanParagraph(p))
-                .Where(p => p.Length >= 3)
-                .Where(p => !System.Text.RegularExpressions.Regex.IsMatch(p, @"^[-*_|=\\s]+$")));
+            chunks.AddRange(segment
+                .Split(["\n\n"], StringSplitOptions.RemoveEmptyEntries)
+                .Select(p => p.Trim())
+                .Where(p => p.Length > 0)
+                .Select(p => (p, CleanParagraph(p))));
         }
-        return parts;
+        return chunks;
     }
 
     /// <summary>Splits text into alternating prose and fenced code block segments. A code block

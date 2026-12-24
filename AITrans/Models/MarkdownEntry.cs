@@ -26,6 +26,10 @@ public partial class MarkdownEntry : ObservableObject
         }
     }
 
+    /// <summary>The original as it stands in the tab's input text. Differs from <see cref="OriginalText"/>
+    /// after an edit in the grid, until that edit is carried over.</summary>
+    public string OriginalInInput { get; set; } = "";
+
     [ObservableProperty]
     private string _translatedText = "";
 

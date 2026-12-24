@@ -400,14 +400,14 @@ public partial class MarkdownView : UserControl
         if (vm.HasTranslations && !string.IsNullOrWhiteSpace(vm.InputText))
             FlyoutBase.ShowAttachedFlyout(ParseBtn);
         else
-            vm.ParseParagraphsCommand.Execute(null);
+            vm.ParseInputCommand.Execute(null);
     }
 
     private void OnParseConfirmClick(object? sender, RoutedEventArgs e)
     {
         FlyoutBase.GetAttachedFlyout(ParseBtn)?.Hide();
         if (DataContext is MarkdownViewModel vm)
-            vm.ParseParagraphsCommand.Execute(null);
+            vm.ParseInputCommand.Execute(null);
     }
 
     private void OnParseCancelClick(object? sender, RoutedEventArgs e) =>
