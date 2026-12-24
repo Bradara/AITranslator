@@ -3,6 +3,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:AITrans.ViewModels"
+             xmlns:v="using:AITrans.Views"
              mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="600"
              x:Class="AITrans.Views.SubtitlesView"
              x:DataType="vm:SubtitlesViewModel">
@@ -39,6 +40,16 @@
           </Flyout>
         </FlyoutBase.AttachedFlyout>
       </Button>
+      <Button Content="✏ Редакция ▾">
+        <Button.Flyout>
+          <MenuFlyout Placement="BottomEdgeAlignedLeft">
+            <MenuItem Header="🔍 Търсене и замяна" ToggleType="CheckBox" IsChecked="{Binding IsSearchVisible, Mode=TwoWay}"
+                      InputGesture="Ctrl+F" />
+            <MenuItem Header="⏵ Иди на ред…" Click="OnGoToRowMenuClick" IsEnabled="{Binding HasEntries}"
+                      InputGesture="Ctrl+G" />
+          </MenuFlyout>
+        </Button.Flyout>
+      </Button>
       <ComboBox ItemsSource="{Binding AvailableLanguages}" SelectedItem="{Binding SelectedLanguage}" Width="150" />
       <ComboBox ItemsSource="{Binding AvailableTranslationProviders}" SelectedItem="{Binding TranslationProviderMode}"
                 Width="110" ToolTip.Tip="Доставчик за превод" />
@@ -56,7 +67,7 @@
         </Button.Flyout>
       </Button>
       <Button Content="⏹ Спри превода" Command="{Binding CancelTranslationCommand}" IsVisible="{Binding IsTranslating}" />
-      <Button Content="🗄 Кеш ▾">
+      <Button Content="🗄 Кеш ▾" ToolTip.Tip="{Binding CacheInfo}" ToolTip.ServiceEnabled="{Binding HasCache}">
         <Button.Flyout>
           <MenuFlyout Placement="BottomEdgeAlignedLeft">
             <MenuItem Header="🗄 Запази в кеша" Command="{Binding SaveCacheCommand}"
@@ -73,12 +84,13 @@
     <TextBlock DockPanel.Dock="Top" Text="{Binding LoadedFilePath}" Margin="0,0,0,2" FontSize="12" Opacity="0.6"
                IsVisible="{Binding LoadedFilePath, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
-    <!-- Cache info -->
-    <TextBlock DockPanel.Dock="Top" Text="{Binding CacheInfo}" Margin="0,0,0,5" FontSize="11" Opacity="0.8"
-               IsVisible="{Binding HasCache}" />
+    <v:SearchReplaceBar x:Name="SearchBar" DockPanel.Dock="Top" IsVisible="{Binding IsSearchVisible}" />
 
-    <!-- Status bar -->
-    <TextBlock DockPanel.Dock="Bottom" Text="{Binding StatusText}" Margin="0,5,0,0" Opacity="0.7" TextWrapping="Wrap" />
+    <!-- Status bar: status text (left) + current row, editable to go to another one (right) -->
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,5,0,0">
+      <v:RowNavigator x:Name="RowNav" DockPanel.Dock="Right" />
+      <TextBlock Text="{Binding StatusText}" Opacity="0.7" TextWrapping="Wrap" VerticalAlignment="Center" />
+    </DockPanel>
 
     <!-- Subtitle entries (DataGrid) -->
     <DataGrid x:Name="SubtitleGrid"
@@ -91,6 +103,11 @@
               SelectionMode="Extended"
               PointerPressed="OnSubtitleGridPointerPressed"
               IsReadOnly="False">
+      <DataGrid.Styles>
+        <Style Selector="DataGridRow" x:CompileBindings="False">
+          <Setter Property="Background" Value="{Binding RowHighlight}" />
+        </Style>
+      </DataGrid.Styles>
       <DataGrid.ContextMenu>
         <ContextMenu>
           <MenuItem Header="➕ Вмъкни ред отдолу" Command="{Binding InsertRowBelowCommand}" />
@@ -98,7 +115,7 @@
         </ContextMenu>
       </DataGrid.ContextMenu>
       <DataGrid.Columns>
-        <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="50" IsReadOnly="True" />
+        <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="60" IsReadOnly="True" />
         <DataGridTextColumn Header="Time" Binding="{Binding TimeCode}" Width="180" IsReadOnly="True" />
         <DataGridTemplateColumn Header="Original" Width="*" MinWidth="120">
           <DataGridTemplateColumn.CellTemplate>

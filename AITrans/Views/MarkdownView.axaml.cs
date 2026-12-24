@@ -20,14 +20,15 @@ public partial class MarkdownView : UserControl
 {
     private int _pendingScrollRow = -1;
     private MarkdownViewModel? _subscribedVm;
-    private ScrollBar? _subscribedScrollBar;
-    private int _navigatedRow = -1;
-    private bool _navigating;
+    private readonly GridRowTracker _rowTracker;
 
     public MarkdownView()
     {
         InitializeComponent();
         ParagraphGrid.SelectionChanged += OnGridSelectionChanged;
+        _rowTracker = new GridRowTracker(ParagraphGrid, () => DataContext as MarkdownViewModel);
+        SearchBar.Closed += (_, _) => ParagraphGrid.Focus();
+        RowNav.Closed += (_, _) => ParagraphGrid.Focus();
     }
 
     private async void OnRestoreCacheClick(object? sender, RoutedEventArgs e)
@@ -49,7 +50,7 @@ public partial class MarkdownView : UserControl
 
     // ── Active row: restored and scrolled to on tab activation ──────────────
     // The DataGrid may not have realized rows yet right when the tab becomes visible, so
-    // ScrollIntoView is re-issued a few times (see ScrollGridToRowWithRetry) until it settles.
+    // ScrollIntoView is re-issued a few times (see GridRowTracker.NavigateTo) until it settles.
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -75,11 +76,7 @@ public partial class MarkdownView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        if (_subscribedScrollBar != null)
-        {
-            _subscribedScrollBar.ValueChanged -= OnGridScrollChanged;
-            _subscribedScrollBar = null;
-        }
+        _rowTracker.Detach();
         if (DataContext is MarkdownViewModel vm)
             vm.PersistSessionState();
         base.OnDetachedFromVisualTree(e);
@@ -103,13 +100,6 @@ public partial class MarkdownView : UserControl
 
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // Posted at Background, so a closing menu doesn't take the focus back.
-        if (e.PropertyName == nameof(MarkdownViewModel.IsSearchVisible))
-        {
-            if (sender is MarkdownViewModel { IsSearchVisible: true })
-                Dispatcher.UIThread.Post(FocusSearchBox, DispatcherPriority.Background);
-            return;
-        }
         // Dragging the splitter gives the input row a fixed height, which would stay as a gap.
         if (e.PropertyName == nameof(MarkdownViewModel.IsInputVisible))
         {
@@ -127,122 +117,13 @@ public partial class MarkdownView : UserControl
             Dispatcher.UIThread.Post(RestoreOrScrollToPending, DispatcherPriority.Loaded);
     }
 
-    /// <summary>The grid's own vertical scroll bar. DataGrid scrolls without a ScrollViewer — the only
-    /// ones inside it belong to the text boxes in the cells.</summary>
-    private ScrollBar? GridScrollBar()
-        => ParagraphGrid.GetVisualDescendants().OfType<ScrollBar>()
-            .FirstOrDefault(b => b.TemplatedParent == ParagraphGrid && b.Orientation == Avalonia.Layout.Orientation.Vertical);
-
     private void RestoreOrScrollToPending()
     {
-        SubscribeScrollChanged();
+        _rowTracker.Attach();
         if (_pendingScrollRow < 0) return;
         var rowIndex = _pendingScrollRow;
         _pendingScrollRow = -1;
-        ScrollGridToRowWithRetry(rowIndex, attemptsLeft: 3);
-    }
-
-    /// <summary>
-    /// Right after the tab becomes visible, the DataGrid's virtualized rows may not be realized
-    /// yet, so the first ScrollIntoView can silently miss. Re-issuing it a couple more times over
-    /// the following dispatcher cycles lets it settle once layout has caught up.
-    /// </summary>
-    private void ScrollGridToRowWithRetry(int rowIndex, int attemptsLeft)
-    {
-        _navigatedRow = rowIndex;
-        _navigating = true;
-        ScrollGridToRow(rowIndex);
-        if (attemptsLeft <= 1)
-        {
-            Dispatcher.UIThread.Post(() =>
-            {
-                _navigating = false;
-                UpdateActiveRowFromScroll();
-            }, DispatcherPriority.Background);
-            return;
-        }
-        Dispatcher.UIThread.Post(() => ScrollGridToRowWithRetry(rowIndex, attemptsLeft - 1), DispatcherPriority.Background);
-    }
-
-    // ── Active-row tracking while scrolling (mouse wheel, scrollbar, keyboard) ─
-
-    private void SubscribeScrollChanged()
-    {
-        var bar = GridScrollBar();
-        if (bar == null || bar == _subscribedScrollBar) return;
-
-        if (_subscribedScrollBar != null)
-            _subscribedScrollBar.ValueChanged -= OnGridScrollChanged;
-
-        _subscribedScrollBar = bar;
-        bar.ValueChanged += OnGridScrollChanged;
-    }
-
-    private void OnGridScrollChanged(object? sender, RangeBaseValueChangedEventArgs e)
-    {
-        // Defer until after layout — rows aren't re-arranged for the new offset yet at the
-        // moment ValueChanged fires, so reading Bounds/TranslatePoint here would be stale
-        // and pick a row a few positions off from what's actually on screen.
-        Dispatcher.UIThread.Post(UpdateActiveRowFromScroll, DispatcherPriority.Loaded);
-    }
-
-    private void UpdateActiveRowFromScroll()
-    {
-        if (DataContext is not MarkdownViewModel vm || _navigating) return;
-
-        // The row we navigated to is rarely the topmost one (ScrollIntoView scrolls as little as
-        // possible); it stays the current row until it is scrolled out of view.
-        if (_navigatedRow >= 0)
-        {
-            if (IsRowInView(_navigatedRow))
-            {
-                vm.NotifyActiveRow(_navigatedRow);
-                return;
-            }
-            _navigatedRow = -1;
-        }
-
-        if (GetTopmostVisibleRow()?.DataContext is MarkdownEntry entry)
-            vm.NotifyActiveRow(entry.Index - 1);
-    }
-
-    private bool IsRowInView(int rowIndex)
-    {
-        var row = ParagraphGrid.GetVisualDescendants().OfType<DataGridRow>()
-            .FirstOrDefault(r => r.IsVisible && r.DataContext is MarkdownEntry entry && entry.Index - 1 == rowIndex);
-        if (row?.TranslatePoint(new Point(0, 0), ParagraphGrid) is not { } pt) return false;
-        return pt.Y + row.Bounds.Height > 0 && pt.Y < ParagraphGrid.Bounds.Height;
-    }
-
-    /// <summary>Finds the row currently at (or nearest below) the top edge of the grid's viewport.</summary>
-    private DataGridRow? GetTopmostVisibleRow()
-    {
-        DataGridRow? best = null;
-        var bestY = double.MaxValue;
-
-        foreach (var row in ParagraphGrid.GetVisualDescendants().OfType<DataGridRow>())
-        {
-            if (!row.IsVisible) continue; // recycled
-            var pt = row.TranslatePoint(new Point(0, 0), ParagraphGrid);
-            if (pt == null) continue;
-
-            var y = pt.Value.Y;
-            if (y < -row.Bounds.Height) continue; // scrolled fully above the viewport
-            if (y < bestY)
-            {
-                bestY = y;
-                best = row;
-            }
-        }
-
-        return best;
-    }
-
-    private void ScrollGridToRow(int rowIndex)
-    {
-        if (DataContext is not MarkdownViewModel vm || vm.Paragraphs.Count == 0) return;
-        rowIndex = Math.Clamp(rowIndex, 0, vm.Paragraphs.Count - 1);
-        ParagraphGrid.ScrollIntoView(vm.Paragraphs[rowIndex], null);
+        _rowTracker.NavigateTo(rowIndex);
     }
 
     // ── Existing handlers ────────────────────────────────────────────────────
@@ -271,7 +152,7 @@ public partial class MarkdownView : UserControl
                 .ToList();
             vm.SetSelectedIndices(indices);
             if (indices.Count > 0)
-                _navigatedRow = indices[0]; // a clicked row is the current one, just like a navigated one
+                _rowTracker.RowSelected(indices[0]);
         }
     }
 
@@ -342,57 +223,19 @@ public partial class MarkdownView : UserControl
 
         if (e.Key == Key.F)
         {
-            if (vm.IsSearchVisible) FocusSearchBox();
+            if (vm.IsSearchVisible) SearchBar.FocusSearch();
             else vm.IsSearchVisible = true;
             e.Handled = true;
         }
-        else if (e.Key == Key.G && vm.HasParagraphs)
+        else if (e.Key == Key.G && vm.Rows.Count > 0)
         {
-            FocusGoToRowBox();
+            RowNav.FocusBox();
             e.Handled = true;
         }
     }
 
-    private void FocusSearchBox()
-    {
-        SearchBox.Focus();
-        SearchBox.SelectAll();
-    }
-
-    private void OnSearchRowKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Escape || DataContext is not MarkdownViewModel vm) return;
-        vm.IsSearchVisible = false;
-        ParagraphGrid.Focus();
-        e.Handled = true;
-    }
-
     private void OnGoToRowMenuClick(object? sender, RoutedEventArgs e) =>
-        Dispatcher.UIThread.Post(FocusGoToRowBox, DispatcherPriority.Background);
-
-    private void FocusGoToRowBox()
-    {
-        GoToRowBox.Focus();
-        GoToRowBox.GetVisualDescendants().OfType<TextBox>().FirstOrDefault()?.SelectAll();
-    }
-
-    private void OnGoToRowKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (DataContext is not MarkdownViewModel vm) return;
-        if (e.Key == Key.Enter)
-            vm.GoToRowCommand.Execute(null); // the box has already committed the typed number
-        else if (e.Key != Key.Escape)
-            return;
-        ParagraphGrid.Focus();
-        e.Handled = true;
-    }
-
-    // A number typed but not confirmed with Enter: show the current row again.
-    private void OnGoToRowLostFocus(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is MarkdownViewModel vm)
-            vm.GoToRowNumber = vm.CurrentRowNumber;
-    }
+        Dispatcher.UIThread.Post(RowNav.FocusBox, DispatcherPriority.Background);
 
     private void OnParseClick(object? sender, RoutedEventArgs e)
     {

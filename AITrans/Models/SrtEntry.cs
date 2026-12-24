@@ -2,7 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AITrans.Models;
 
-public partial class SrtEntry : ObservableObject
+public partial class SrtEntry : ObservableObject, ITranslationRow
 {
     // Zero-width space appended to display text to work around Avalonia TextWrapping crash:
     // "Cannot split: requested length N consumes entire run."
@@ -30,6 +30,17 @@ public partial class SrtEntry : ObservableObject
 
     [ObservableProperty]
     private string _translatedText = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RowHighlight))]
+    private bool _isSearchMatch;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RowHighlight))]
+    private bool _isCurrentSearchMatch;
+
+    /// <summary>Row background reflecting search-match state, bound by the DataGrid row style.</summary>
+    public string RowHighlight => IsCurrentSearchMatch ? "#803DDC97" : IsSearchMatch ? "#40FFD54F" : "Transparent";
 
     public string TimeCode => IsMapText ? StartTime : $"{StartTime} --> {EndTime}";
 

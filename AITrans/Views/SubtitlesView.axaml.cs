@@ -18,7 +18,7 @@ namespace AITrans.Views;
 
 public partial class SubtitlesView : UserControl
 {
-    private double _savedScrollY;
+    private readonly GridRowTracker _rowTracker;
     private int _pendingScrollRow = -1;
     private SubtitlesViewModel? _subscribedVm;
 
@@ -26,23 +26,23 @@ public partial class SubtitlesView : UserControl
     {
         InitializeComponent();
         SubtitleGrid.SelectionChanged += OnGridSelectionChanged;
+        _rowTracker = new GridRowTracker(SubtitleGrid, () => DataContext as SubtitlesViewModel);
+        SearchBar.Closed += (_, _) => SubtitleGrid.Focus();
+        RowNav.Closed += (_, _) => SubtitleGrid.Focus();
     }
 
-    // ── Scroll position: save on tab deactivation, restore on activation ────
+    // ── Active row: restored and scrolled to on tab activation ──────────────
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
         if (change.Property != IsVisibleProperty) return;
 
-        if (!change.GetNewValue<bool>())
-            SaveScrollOffset();
-        else
-        {
-            if (DataContext is SubtitlesViewModel vm)
-                vm.RequestRestoreScroll();
-            Dispatcher.UIThread.Post(RestoreOrScrollToPending, DispatcherPriority.Loaded);
-        }
+        if (!change.GetNewValue<bool>()) return;
+
+        if (DataContext is SubtitlesViewModel vm)
+            vm.RequestRestoreScroll();
+        Dispatcher.UIThread.Post(RestoreOrScrollToPending, DispatcherPriority.Loaded);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -55,7 +55,7 @@ public partial class SubtitlesView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        SaveScrollOffset();
+        _rowTracker.Detach();
         if (DataContext is SubtitlesViewModel vm)
             vm.PersistSessionState();
         base.OnDetachedFromVisualTree(e);
@@ -105,34 +105,13 @@ public partial class SubtitlesView : UserControl
             Dispatcher.UIThread.Post(RestoreOrScrollToPending, DispatcherPriority.Loaded);
     }
 
-    private ScrollViewer? GridScrollViewer()
-        => SubtitleGrid.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
-
-    private void SaveScrollOffset()
-    {
-        var sv = GridScrollViewer();
-        if (sv != null) _savedScrollY = sv.Offset.Y;
-    }
-
     private void RestoreOrScrollToPending()
     {
-        if (_pendingScrollRow >= 0)
-        {
-            ScrollGridToRow(_pendingScrollRow);
-            _pendingScrollRow = -1;
-        }
-        else
-        {
-            var sv = GridScrollViewer();
-            if (sv != null) sv.Offset = new Vector(0, _savedScrollY);
-        }
-    }
-
-    private void ScrollGridToRow(int rowIndex)
-    {
-        if (DataContext is not SubtitlesViewModel vm || vm.Entries.Count == 0) return;
-        rowIndex = Math.Clamp(rowIndex, 0, vm.Entries.Count - 1);
-        SubtitleGrid.ScrollIntoView(vm.Entries[rowIndex], null);
+        _rowTracker.Attach();
+        if (_pendingScrollRow < 0) return;
+        var rowIndex = _pendingScrollRow;
+        _pendingScrollRow = -1;
+        _rowTracker.NavigateTo(rowIndex);
     }
 
     private void OnSubtitleGridPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -158,6 +137,8 @@ public partial class SubtitlesView : UserControl
                 .OrderBy(i => i)
                 .ToList();
             vm.SetSelectedIndices(indices);
+            if (indices.Count > 0)
+                _rowTracker.RowSelected(indices[0]);
         }
     }
 
@@ -198,6 +179,29 @@ public partial class SubtitlesView : UserControl
         if (DataContext is SubtitlesViewModel vm)
             vm.InsertRowBelowCommand.Execute(null);
     }
+
+    // ── Edit menu: search row, go to row ───────────────────────────
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || e.KeyModifiers != KeyModifiers.Control || DataContext is not SubtitlesViewModel vm) return;
+
+        if (e.Key == Key.F)
+        {
+            if (vm.IsSearchVisible) SearchBar.FocusSearch();
+            else vm.IsSearchVisible = true;
+            e.Handled = true;
+        }
+        else if (e.Key == Key.G && vm.Rows.Count > 0)
+        {
+            RowNav.FocusBox();
+            e.Handled = true;
+        }
+    }
+
+    private void OnGoToRowMenuClick(object? sender, RoutedEventArgs e) =>
+        Dispatcher.UIThread.Post(RowNav.FocusBox, DispatcherPriority.Background);
 
     private async void OnRestoreCacheClick(object? sender, RoutedEventArgs e)
     {

@@ -15,7 +15,7 @@ using AITrans.Services;
 
 namespace AITrans.ViewModels;
 
-public partial class MarkdownViewModel : ViewModelBase
+public partial class MarkdownViewModel : TranslationGridViewModel
 {
     private readonly TranslationService _translationService;
     private readonly SettingsService _settingsService;
@@ -55,9 +55,6 @@ public partial class MarkdownViewModel : ViewModelBase
     private string _translationProviderMode = "С ИИ";
 
     [ObservableProperty]
-    private string _statusText = "Ready";
-
-    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanCloseFile))]
     private string? _loadedFilePath;
 
@@ -73,46 +70,10 @@ public partial class MarkdownViewModel : ViewModelBase
     [ObservableProperty]
     private bool _hasCache;
 
-    /// <summary>Set by commands to signal the view to scroll to a specific row index. View resets to -1 after handling.</summary>
-    [ObservableProperty]
-    private int _scrollToRow = -1;
-
-    /// <summary>1-based row number currently active (last clicked/scrolled-to), shown next to the "go to row" navigator.</summary>
-    [ObservableProperty]
-    private int _currentRowNumber = 1;
-
-    /// <summary>Bound to the "go to row" navigator input.</summary>
-    [ObservableProperty]
-    private int _goToRowNumber = 1;
-
-    /// <summary>Bound to the search box; searches original and translated text.</summary>
-    [ObservableProperty]
-    private string _searchText = "";
-
-    /// <summary>Shows the current match position, e.g. "3 / 7", or "No matches".</summary>
-    [ObservableProperty]
-    private string _searchStatusText = "";
-
-    /// <summary>Bound to the replace box; replaces occurrences of SearchText within TranslatedText only.</summary>
-    [ObservableProperty]
-    private string _replaceText = "";
-
-    /// <summary>Toggled by the regex button; when true, SearchText is interpreted as a .NET regular expression.</summary>
-    [ObservableProperty]
-    private bool _isRegexSearch;
-
-    /// <summary>Shows the search and replace row. While it is hidden nothing is highlighted.</summary>
-    [ObservableProperty]
-    private bool _isSearchVisible;
-
     /// <summary>Shows the input box. Hidden once its text is parsed (the grid shows the same text
     /// in the Original column) and shown again when the file is closed.</summary>
     [ObservableProperty]
     private bool _isInputVisible = true;
-
-    private List<int> _searchMatchIndices = [];
-    private int _currentSearchMatchPos = -1;
-    private Regex? _compiledSearchRegex;
 
     private List<int> _selectedIndices = [];
     private int _lastTranslatedIndex = -1;
@@ -126,6 +87,10 @@ public partial class MarkdownViewModel : ViewModelBase
 
     /// <summary>Parsing again would throw these translations away.</summary>
     public bool HasTranslations => Paragraphs.Any(p => !string.IsNullOrEmpty(p.TranslatedText));
+
+    public override IReadOnlyList<ITranslationRow> Rows => Paragraphs;
+
+    partial void OnParagraphsChanged(ObservableCollection<MarkdownEntry> value) => OnPropertyChanged(nameof(Rows));
 
     public bool HasParagraphs => Paragraphs.Count > 0;
 
@@ -183,7 +148,7 @@ public partial class MarkdownViewModel : ViewModelBase
 
     /// <summary>Called by the view whenever the topmost visible row changes due to scrolling
     /// (mouse wheel, scrollbar drag, keyboard) so the "active row" is tracked even without a click.</summary>
-    public void NotifyActiveRow(int idx) => UpdateLastSelectedIndex(idx);
+    public override void NotifyActiveRow(int idx) => UpdateLastSelectedIndex(idx);
 
     /// <summary>Text to copy for the Original column from the currently selected rows —
     /// a single selected row copies just that cell; multiple rows are joined as separate
@@ -202,200 +167,6 @@ public partial class MarkdownViewModel : ViewModelBase
             .ToList();
 
         return string.Join("\n\n", indices.Select(i => selector(Paragraphs[i])));
-    }
-
-    [RelayCommand]
-    private void GoToRow()
-    {
-        if (Paragraphs.Count == 0) return;
-        var idx = Math.Clamp(GoToRowNumber - 1, 0, Paragraphs.Count - 1);
-        UpdateLastSelectedIndex(idx);
-        ScrollToRow = idx;
-    }
-
-    // ── Search: highlights matching rows and steps through them ─────────────
-
-    partial void OnSearchTextChanged(string value) => PerformSearch();
-
-    partial void OnIsRegexSearchChanged(bool value) => PerformSearch();
-
-    partial void OnIsSearchVisibleChanged(bool value) => PerformSearch();
-
-    [RelayCommand]
-    private void CloseSearch() => IsSearchVisible = false;
-
-    // The go-to box doubles as the current row indicator.
-    partial void OnCurrentRowNumberChanged(int value) => GoToRowNumber = value;
-
-    private void PerformSearch() => RecomputeSearchMatches(keepPosition: false);
-
-    /// <summary>Re-scans Paragraphs for SearchText and refreshes highlight state.
-    /// When <paramref name="keepPosition"/> is true (used after a Replace), the current
-    /// position in the match list is preserved/clamped instead of jumping back to the first
-    /// match — since a replaced row typically drops out of the list, this naturally lands on
-    /// what was the next match.</summary>
-    private void RecomputeSearchMatches(bool keepPosition)
-    {
-        foreach (var p in Paragraphs)
-        {
-            p.IsSearchMatch = false;
-            p.IsCurrentSearchMatch = false;
-        }
-
-        var term = IsSearchVisible ? SearchText.Trim() : "";
-        if (term.Length == 0)
-        {
-            _searchMatchIndices = [];
-            _currentSearchMatchPos = -1;
-            _compiledSearchRegex = null;
-            SearchStatusText = "";
-            return;
-        }
-
-        if (IsRegexSearch)
-        {
-            try
-            {
-                _compiledSearchRegex = new Regex(term, RegexOptions.IgnoreCase);
-            }
-            catch (ArgumentException)
-            {
-                _searchMatchIndices = [];
-                _currentSearchMatchPos = -1;
-                SearchStatusText = "Invalid regex";
-                return;
-            }
-        }
-        else
-        {
-            _compiledSearchRegex = null;
-        }
-
-        _searchMatchIndices = Paragraphs
-            .Select((p, i) => (p, i))
-            .Where(t => Contains(t.p.OriginalText, term) || Contains(t.p.TranslatedText, term))
-            .Select(t => t.i)
-            .ToList();
-
-        foreach (var idx in _searchMatchIndices)
-            Paragraphs[idx].IsSearchMatch = true;
-
-        if (_searchMatchIndices.Count == 0)
-        {
-            _currentSearchMatchPos = -1;
-            SearchStatusText = "No matches";
-            return;
-        }
-
-        _currentSearchMatchPos = keepPosition
-            ? Math.Clamp(_currentSearchMatchPos, 0, _searchMatchIndices.Count - 1)
-            : 0;
-        GoToCurrentSearchMatch();
-    }
-
-    private bool Contains(string? text, string term)
-    {
-        if (string.IsNullOrEmpty(text)) return false;
-        return _compiledSearchRegex is { } regex
-            ? regex.IsMatch(text)
-            : text.Contains(term, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private int CountOccurrences(string? text, string term)
-    {
-        if (string.IsNullOrEmpty(text) || term.Length == 0) return 0;
-
-        if (_compiledSearchRegex is { } regex)
-            return regex.Matches(text).Count;
-
-        var count = 0;
-        var idx = 0;
-        while ((idx = text.IndexOf(term, idx, StringComparison.OrdinalIgnoreCase)) >= 0)
-        {
-            count++;
-            idx += term.Length;
-        }
-        return count;
-    }
-
-    /// <summary>Replaces matches of SearchText within <paramref name="text"/> with ReplaceText,
-    /// using regex replacement (so $1 etc. backreferences work) when regex mode is on.</summary>
-    private string ReplaceMatches(string text, string term)
-        => _compiledSearchRegex is { } regex
-            ? regex.Replace(text, ReplaceText)
-            : text.Replace(term, ReplaceText, StringComparison.OrdinalIgnoreCase);
-
-    [RelayCommand]
-    private void FindNext()
-    {
-        if (_searchMatchIndices.Count == 0) return;
-        _currentSearchMatchPos = (_currentSearchMatchPos + 1) % _searchMatchIndices.Count;
-        GoToCurrentSearchMatch();
-    }
-
-    [RelayCommand]
-    private void FindPrevious()
-    {
-        if (_searchMatchIndices.Count == 0) return;
-        _currentSearchMatchPos = (_currentSearchMatchPos - 1 + _searchMatchIndices.Count) % _searchMatchIndices.Count;
-        GoToCurrentSearchMatch();
-    }
-
-    private void GoToCurrentSearchMatch()
-    {
-        foreach (var idx in _searchMatchIndices)
-            Paragraphs[idx].IsCurrentSearchMatch = false;
-
-        var rowIndex = _searchMatchIndices[_currentSearchMatchPos];
-        Paragraphs[rowIndex].IsCurrentSearchMatch = true;
-        SearchStatusText = $"{_currentSearchMatchPos + 1} / {_searchMatchIndices.Count}";
-        ScrollToRow = rowIndex;
-    }
-
-    /// <summary>Replaces all occurrences of SearchText in the current match row's translation,
-    /// then advances to the next match. Only touches TranslatedText — the original stays intact.</summary>
-    [RelayCommand]
-    private void Replace()
-    {
-        var term = SearchText.Trim();
-        if (term.Length == 0 || _searchMatchIndices.Count == 0 || _currentSearchMatchPos < 0) return;
-        if (IsRegexSearch && _compiledSearchRegex is null) return;
-
-        var rowIndex = _searchMatchIndices[_currentSearchMatchPos];
-        var row = Paragraphs[rowIndex];
-        if (Contains(row.TranslatedText, term))
-            row.TranslatedText = ReplaceMatches(row.TranslatedText, term);
-
-        RecomputeSearchMatches(keepPosition: true);
-    }
-
-    /// <summary>Replaces every occurrence of SearchText across all rows' translations in one go.</summary>
-    [RelayCommand]
-    private void ReplaceAll()
-    {
-        var term = SearchText.Trim();
-        if (term.Length == 0) return;
-        if (IsRegexSearch && _compiledSearchRegex is null)
-        {
-            StatusText = "Invalid regex";
-            return;
-        }
-
-        var rowsChanged = 0;
-        var occurrences = 0;
-        foreach (var row in Paragraphs)
-        {
-            var hits = CountOccurrences(row.TranslatedText, term);
-            if (hits == 0) continue;
-            row.TranslatedText = ReplaceMatches(row.TranslatedText, term);
-            rowsChanged++;
-            occurrences += hits;
-        }
-
-        RecomputeSearchMatches(keepPosition: false);
-        StatusText = occurrences > 0
-            ? $"Replaced {occurrences} occurrence(s) in {rowsChanged} row(s)."
-            : "No matches in translation.";
     }
 
     [RelayCommand]

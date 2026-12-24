@@ -2,7 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace AITrans.Models;
 
-public partial class MarkdownEntry : ObservableObject
+public partial class MarkdownEntry : ObservableObject, ITranslationRow
 {
     // Zero-width space appended to display text to work around Avalonia TextWrapping crash:
     // "Cannot split: requested length N consumes entire run."

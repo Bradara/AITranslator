@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AITrans.ViewModels"
+             x:Class="AITrans.Views.RowNavigator"
+             x:DataType="vm:TranslationGridViewModel">
+
+  <StackPanel Orientation="Horizontal" Spacing="6" Margin="10,0,0,0"
+              IsEnabled="{Binding Rows.Count}">
+    <TextBlock Text="Ред" VerticalAlignment="Center" Opacity="0.7" />
+    <NumericUpDown x:Name="Box" Value="{Binding GoToRowNumber}" Minimum="1" Maximum="{Binding Rows.Count}"
+                   Width="80" ShowButtonSpinner="False" FormatString="0"
+                   KeyDown="OnBoxKeyDown" LostFocus="OnBoxLostFocus"
+                   ToolTip.Tip="Текущият ред. Напиши друг номер и натисни Enter, за да отидеш на него (Ctrl+G)" />
+    <TextBlock Text="{Binding Rows.Count, StringFormat='/ {0}'}" MinWidth="55" VerticalAlignment="Center" Opacity="0.7" />
+  </StackPanel>
+</UserControl>

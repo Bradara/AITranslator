@@ -13,7 +13,7 @@ using AITrans.Services;
 
 namespace AITrans.ViewModels;
 
-public partial class SubtitlesViewModel : ViewModelBase
+public partial class SubtitlesViewModel : TranslationGridViewModel
 {
     private readonly TranslationService _translationService;
     private readonly SettingsService _settingsService;
@@ -48,17 +48,10 @@ public partial class SubtitlesViewModel : ViewModelBase
     private string? _loadedFilePath;
 
     [ObservableProperty]
-    private string _statusText = "Ready";
-
-    [ObservableProperty]
     private string _cacheInfo = "";
 
     [ObservableProperty]
     private bool _hasCache;
-
-    /// <summary>Set by commands to signal the view to scroll to a specific row index. View resets to -1 after handling.</summary>
-    [ObservableProperty]
-    private int _scrollToRow = -1;
 
     // Indices selected in the DataGrid
     private List<int> _selectedIndices = [];
@@ -69,6 +62,8 @@ public partial class SubtitlesViewModel : ViewModelBase
 
     public string[] AvailableTranslationProviders { get; } = ["С ИИ", "DeepL", "DeepLX", "Azure", "Google"];
 
+    public override IReadOnlyList<ITranslationRow> Rows => Entries;
+
     public bool HasEntries => Entries.Count > 0;
 
     /// <summary>There is something to close, and no translation is writing into it.</summary>
@@ -77,7 +72,11 @@ public partial class SubtitlesViewModel : ViewModelBase
     /// <summary>True when the loaded file is a HoMM3 map-texts JSON (homm-hub.com) instead of an SRT.</summary>
     public bool IsMapTextsMode => Entries.Count > 0 && Entries[0].IsMapText;
 
-    partial void OnEntriesChanged(ObservableCollection<SrtEntry> value) => OnPropertyChanged(nameof(IsMapTextsMode));
+    partial void OnEntriesChanged(ObservableCollection<SrtEntry> value)
+    {
+        OnPropertyChanged(nameof(Rows));
+        OnPropertyChanged(nameof(IsMapTextsMode));
+    }
 
     internal CacheService CacheService => _cacheService;
 
@@ -117,6 +116,9 @@ public partial class SubtitlesViewModel : ViewModelBase
         s.UseGoogleTranslateForSubtitles = value == "Google";
         _settingsService.Save();
     }
+
+    /// <summary>Called by the view when the current row changes, by a click or by scrolling.</summary>
+    public override void NotifyActiveRow(int idx) => UpdateLastSelectedIndex(idx);
 
     public void SetSelectedIndices(List<int> indices)
     {
@@ -167,6 +169,8 @@ public partial class SubtitlesViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasEntries));
         OnPropertyChanged(nameof(CanCloseFile));
 
+        PerformSearch();
+
         StatusText = "Inserted new row.";
         ScrollToRow = insertAt;
     }
@@ -207,6 +211,7 @@ public partial class SubtitlesViewModel : ViewModelBase
 
         ReindexEntries();
         OnPropertyChanged(nameof(HasEntries));
+        PerformSearch();
 
         StatusText = $"Deleted {indices.Count} row(s).";
         if (Entries.Count > 0)
@@ -285,7 +290,8 @@ public partial class SubtitlesViewModel : ViewModelBase
         StatusText = $"Loaded {parsed.Count} entries from {fileName}";
         OnPropertyChanged(nameof(HasEntries));
         UpdateCacheInfo(displayPath);
-        ScrollToRow = GetRestoreRowIndex();
+        RequestRestoreScroll();
+        PerformSearch();
     }
 
     /// <summary>Closes the original and its translation and empties the tab. Files on disk and
@@ -300,7 +306,10 @@ public partial class SubtitlesViewModel : ViewModelBase
         _selectedIndices = [];
         _lastSelectedIndex = -1;
         _lastTranslatedIndex = -1;
+        CurrentRowNumber = 1;
+        GoToRowNumber = 1;
         Progress = 0;
+        PerformSearch();
         OnPropertyChanged(nameof(HasEntries));
         UpdateCacheInfo(null);
         StatusText = "Файлът е затворен.";
@@ -368,6 +377,8 @@ public partial class SubtitlesViewModel : ViewModelBase
             Entries[i].TranslatedText = text;
         }
 
+        RecomputeSearchMatches(keepPosition: true);
+
         var status = $"Зареден превод от {fileName}: {matched} от {Entries.Count} реда съпоставени.";
         if (untranslated > 0) status += $" {untranslated} съвпадат с оригинала и са оставени празни.";
         if (saved.Count > matched) status += $" {saved.Count - matched} реда от файла нямат съответствие и са пропуснати.";
@@ -423,7 +434,8 @@ public partial class SubtitlesViewModel : ViewModelBase
         var info = _cacheService.GetSubtitleCacheInfo(key);
         StatusText = $"Restored {entries.Count} entries from cache ({info?.TranslatedEntries}/{info?.TotalEntries} translated).";
         UpdateCacheInfo(key);
-        ScrollToRow = GetRestoreRowIndex();
+        RequestRestoreScroll();
+        PerformSearch();
     }
 
     public void RefreshCacheInfo() => UpdateCacheInfo(LoadedFilePath);
@@ -431,7 +443,10 @@ public partial class SubtitlesViewModel : ViewModelBase
     public void RequestRestoreScroll()
     {
         if (Entries.Count == 0) return;
-        ScrollToRow = GetRestoreRowIndex();
+        var idx = GetRestoreRowIndex();
+        CurrentRowNumber = idx + 1;
+        GoToRowNumber = idx + 1;
+        ScrollToRow = idx;
     }
 
     private void UpdateCacheInfo(string? filePath)
@@ -785,6 +800,7 @@ public partial class SubtitlesViewModel : ViewModelBase
     {
         if (idx < 0) return;
         _lastSelectedIndex = idx;
+        CurrentRowNumber = idx + 1;
         var key = GetSessionKey();
         if (!string.IsNullOrWhiteSpace(key))
             _settingsService.Settings.SubtitlesLastSelectedIndexByFile[key] = _lastSelectedIndex;
