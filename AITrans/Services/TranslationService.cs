@@ -36,6 +36,8 @@ public class TranslationService
             PooledConnectionLifetime = TimeSpan.FromMinutes(15),
         }) { Timeout = RequestTimeout };
     private const int MaxRetries = 3;
+    // Waits between attempts while the server reports 503 (overloaded); about 30 s in total.
+    private static readonly int[] _overloadDelaysSec = [2, 4, 8, 16];
     private const int LocalTranslationMinTokens = 512;
     private const int LocalTranslationMaxTokens = 4096;
 
@@ -1328,20 +1330,34 @@ public class TranslationService
         string systemPrompt, string userMessage, string apiKey, string model, string endpoint,
         AppSettings? settings = null, CancellationToken ct = default, string? targetLanguage = null)
     {
+        var canRotate = settings is { Provider: AiProvider.OpenRouter, OpenRouterAutoRotate: true }
+            && settings.OpenRouterFreeModels.Count > 1;
+
         for (int attempt = 0; attempt <= MaxRetries; attempt++)
         {
             try
             {
-                return await CallApiAsync(systemPrompt, userMessage, apiKey, model, endpoint, ct, settings, targetLanguage: targetLanguage);
+                // With auto-rotate an overloaded model is swapped below instead of being waited for.
+                if (canRotate && attempt < MaxRetries)
+                    return await CallApiAsync(systemPrompt, userMessage, apiKey, model, endpoint, ct, settings, targetLanguage: targetLanguage);
+
+                return await RetryWhileOverloadedAsync(
+                    () => CallApiAsync(systemPrompt, userMessage, apiKey, model, endpoint, ct, settings, targetLanguage: targetLanguage),
+                    model, endpoint, ct);
             }
-            catch (HttpRequestException ex) when (attempt < MaxRetries && (ex.Message.Contains("429") || ex.Message.Contains("404") || ex.Message.Contains("unknown_model")))
+            catch (HttpRequestException ex) when (attempt < MaxRetries && IsOverloaded(ex) && canRotate)
+            {
+                model = GetNextModel(settings!);
+                Debug.WriteLine($"[TranslationService] Model overloaded, switching to: {model}");
+                await Task.Delay(2000, ct);
+            }
+            catch (HttpRequestException ex) when (attempt < MaxRetries && !IsOverloaded(ex) && (ex.Message.Contains("429") || ex.Message.Contains("404") || ex.Message.Contains("unknown_model")))
             {
                 Debug.WriteLine($"[TranslationService] Attempt {attempt + 1}/{MaxRetries} failed: {ex.Message}");
                 // On rate-limit or unknown model, try switching to a different model if auto-rotate is on
-                if (settings is { Provider: AiProvider.OpenRouter, OpenRouterAutoRotate: true }
-                    && settings.OpenRouterFreeModels.Count > 1)
+                if (canRotate)
                 {
-                    model = GetNextModel(settings);
+                    model = GetNextModel(settings!);
                     Debug.WriteLine($"[TranslationService] Switching to model: {model}");
                     await Task.Delay(2000, ct);
                 }
@@ -1361,6 +1377,43 @@ public class TranslationService
         }
 
         return await CallApiAsync(systemPrompt, userMessage, apiKey, model, endpoint, ct, settings, targetLanguage: targetLanguage);
+    }
+
+    private static bool IsOverloaded(HttpRequestException ex) =>
+        ex.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable;
+
+    /// <summary>
+    /// Repeats the request with growing pauses while the server answers 503 (overloaded).
+    /// When it stays overloaded, throws an error that tells the user what to do instead of raw JSON.
+    /// </summary>
+    private static async Task<string> RetryWhileOverloadedAsync(
+        Func<Task<string>> call, string model, string endpoint, CancellationToken ct)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await call();
+            }
+            catch (HttpRequestException ex) when (IsOverloaded(ex))
+            {
+                if (attempt >= _overloadDelaysSec.Length)
+                {
+                    var isLocal = Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) && uri.IsLoopback;
+                    throw new HttpRequestException(isLocal
+                        ? $"Локалният сървър не е готов (503) след {attempt + 1} опита. " +
+                          "Може още да зарежда модела — изчакай малко и опитай пак."
+                        : $"Моделът „{model}“ е претоварен в момента (503) и не отговори след {attempt + 1} опита. " +
+                          "Опитай пак след няколко минути или избери друг модел.",
+                        ex, ex.StatusCode);
+                }
+
+                // Jitter keeps parallel requests from all coming back at the same moment.
+                var delay = TimeSpan.FromSeconds(_overloadDelaysSec[attempt] + Random.Shared.NextDouble());
+                Debug.WriteLine($"[TranslationService] 503 overloaded, retrying in {delay.TotalSeconds:F1}s...");
+                await Task.Delay(delay, ct);
+            }
+        }
     }
 
     private async Task<string> CallApiAsync(
@@ -1448,7 +1501,7 @@ public class TranslationService
         {
             // Include status code number for retry detection
             throw new HttpRequestException(
-                $"API error ({(int)response.StatusCode} {response.StatusCode}): {responseJson}");
+                $"API error ({(int)response.StatusCode} {response.StatusCode}): {responseJson}", null, response.StatusCode);
         }
 
         using var doc = JsonDocument.Parse(responseJson);
@@ -1547,7 +1600,7 @@ public class TranslationService
 
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException(
-                $"API error ({(int)response.StatusCode} {response.StatusCode}): {responseJson}");
+                $"API error ({(int)response.StatusCode} {response.StatusCode}): {responseJson}", null, response.StatusCode);
 
         using var doc = JsonDocument.Parse(responseJson);
         return StripThinkingBlock(doc.RootElement
@@ -1595,7 +1648,9 @@ public class TranslationService
         string endpoint,
         double temperature,
         CancellationToken ct = default)
-        => ChatWithHistoryAsync(systemPrompt, history, userMessage, provider, apiKey, model, endpoint, temperature, null, ct);
+        => RetryWhileOverloadedAsync(
+            () => ChatWithHistoryAsync(systemPrompt, history, userMessage, provider, apiKey, model, endpoint, temperature, null, ct),
+            model, endpoint, ct);
 
     private async Task<string> ChatWithHistoryAsync(
         string systemPrompt,
@@ -1678,7 +1733,7 @@ public class TranslationService
 
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException(
-                $"API error ({(int)response.StatusCode} {response.StatusCode}): {responseJson}");
+                $"API error ({(int)response.StatusCode} {response.StatusCode}): {responseJson}", null, response.StatusCode);
 
         using var doc = JsonDocument.Parse(responseJson);
         var (content, truncatedWhileReasoning) = ParseOpenAiChoice(doc.RootElement);
@@ -1734,7 +1789,7 @@ public class TranslationService
 
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException(
-                $"API error ({(int)response.StatusCode} {response.StatusCode}): {responseJson}");
+                $"API error ({(int)response.StatusCode} {response.StatusCode}): {responseJson}", null, response.StatusCode);
 
         using var doc = JsonDocument.Parse(responseJson);
         return StripThinkingBlock(doc.RootElement
